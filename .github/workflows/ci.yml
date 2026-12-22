@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check the format
+        run: |
+          gofmt -d .
+          test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      # The Postgres comparison skips itself without docker. This step fails instead.
+      - run: docker pull --quiet postgres:17
+      - run: go test ./...
