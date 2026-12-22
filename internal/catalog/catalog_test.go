@@ -206,6 +206,16 @@ ALTER SCHEMA s RENAME TO s2;`,
 			[]string{"column|public.b|1|y|integer||", "1.sql:4: temporary table b", "1.sql:6: DROP TABLE b"},
 		},
 		{
+			"COMMENT ON other objects",
+			"CREATE VIEW v AS SELECT 1; CREATE TYPE r AS RANGE (subtype = int4); CREATE TABLE p (LIKE v);\n" +
+				"COMMENT ON VIEW v IS 'x'; COMMENT ON COLUMN v.a IS 'x'; COMMENT ON TYPE r IS 'x';\n" +
+				"COMMENT ON COLUMN p.b IS 'x';\nCOMMENT ON INDEX i IS 'x';\nCOMMENT ON TYPE citext IS NULL;",
+			[]string{
+				"1.sql:1: view v", "1.sql:1: type r", "1.sql:1: table p: LIKE v",
+				"1.sql:3: COMMENT ON COLUMN p.b IS 'x'", "1.sql:4: COMMENT ON INDEX i IS 'x'", "1.sql:5: COMMENT ON TYPE citext IS NULL",
+			},
+		},
+		{
 			"something can be gone without an entry",
 			"DROP VIEW v;\nDROP TYPE citext;\nDROP FUNCTION f(int);\nDROP TRIGGER g ON t;\nDROP EXTENSION citext;\nDROP TYPE IF EXISTS citext; DROP VIEW IF EXISTS v; DROP TRIGGER IF EXISTS g ON t; DROP FUNCTION IF EXISTS f;",
 			[]string{
@@ -329,6 +339,8 @@ func TestFoldErrors(t *testing.T) {
 		{"CREATE TYPE e AS ENUM (); CREATE TYPE f AS (a e);\nDROP TYPE e", `1.sql:2: type e is still used by the attribute "a" of f`},
 		{"CREATE DOMAIN d AS int; CREATE DOMAIN e AS d;\nDROP DOMAIN d", "1.sql:2: type d is still used by e"},
 		{"CREATE TABLE s.t (a int);\nDROP SCHEMA s", "1.sql:2: schema s still has s.t"},
+		{"COMMENT ON TABLE t IS 'x'", "1.sql:1: table t does not exist"},
+		{"CREATE TABLE t (a int);\nCOMMENT ON COLUMN t.b IS 'x'", `1.sql:2: column "b" does not exist in t`},
 		{"SET search_path TO s", "1.sql:1: " + searchPath},
 		{"SET LOCAL search_path = s", "1.sql:1: " + searchPath},
 		{"SET SCHEMA 's'", "1.sql:1: " + searchPath},

@@ -8,6 +8,7 @@ import (
 
 type tableDef struct {
 	name         QName
+	comment      string
 	partial      bool
 	columns      []columnDef
 	constraints  []constraintDef
@@ -18,6 +19,7 @@ type tableDef struct {
 
 type columnDef struct {
 	name         string
+	comment      string
 	typ          TypeRef
 	notNull      bool
 	defaultValue []lexer.Token
@@ -30,6 +32,7 @@ type columnDef struct {
 type constraintDef struct {
 	kind               ConstraintKind
 	name               string
+	comment            string
 	columns            []string
 	ofColumn           bool   // it is part of a column definition
 	index              string // the index that becomes the key
@@ -96,12 +99,14 @@ func createTable(c *Catalog, p *parser) error {
 // table reads a table definition. It lists the parts that it cannot read and goes on after them.
 func (p *parser) table(name QName) tableDef {
 	def := tableDef{name: name}
+	open := p.pos
 	if p.accept("(") {
 		for !p.accept(")") && !p.done() {
 			p.tableElement(&def)
 			p.accept(",")
 		}
 	}
+	def.comment = p.outerComment(open)
 	for !p.done() {
 		switch {
 		case p.at("partition by"):
@@ -129,6 +134,7 @@ func (p *parser) tableElement(def *tableDef) {
 	if p.atAny(tableConstraints...) {
 		con, err := p.constraint("")
 		if err == nil && p.atElementEnd() {
+			con.comment = p.comment(start)
 			def.constraints = append(def.constraints, con)
 			return
 		}
@@ -139,6 +145,7 @@ func (p *parser) tableElement(def *tableDef) {
 	if !p.at("like") {
 		col, err := p.column()
 		if err == nil && p.atElementEnd() {
+			col.comment = p.comment(start)
 			def.columns = append(def.columns, col)
 			def.constraints = append(def.constraints, col.constraints...)
 			return
@@ -195,7 +202,7 @@ func createPartition(c *Catalog, p *parser, name QName) error {
 	if err != nil {
 		return err
 	}
-	t := &Table{QName: name, Parent: parent}
+	t := &Table{QName: name, Comment: commentsOn(p.tokens), Parent: parent}
 	var own []Unmodelled
 	if p.at("(") {
 		start := p.pos

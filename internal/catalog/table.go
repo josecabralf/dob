@@ -11,6 +11,7 @@ import (
 
 type Table struct {
 	QName
+	Comment     string
 	Partial     bool // it has columns that dob could not read
 	Columns     []*Column
 	Constraints []*Constraint
@@ -25,6 +26,7 @@ type Table struct {
 
 type Column struct {
 	Name      string
+	Comment   string
 	Type      TypeRef
 	NotNull   bool
 	Default   *Expr
@@ -91,7 +93,7 @@ func (c *Catalog) addTable(def tableDef) error {
 	if err := c.claim(def.name); err != nil {
 		return err
 	}
-	t := &Table{QName: def.name, Partial: def.partial}
+	t := &Table{QName: def.name, Comment: def.comment, Partial: def.partial}
 	c.Tables = append(c.Tables, t)
 	c.list(t, def.listed...)
 	for _, d := range def.columns {
@@ -121,6 +123,7 @@ func (c *Catalog) addColumn(t *Table, def columnDef) error {
 	}
 	col := &Column{
 		Name:     def.name,
+		Comment:  def.comment,
 		Type:     c.resolve(def.typ),
 		NotNull:  def.notNull,
 		Identity: def.identity,

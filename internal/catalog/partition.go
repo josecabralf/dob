@@ -40,7 +40,11 @@ func (t *Table) parts() []string {
 		parts = append(parts, "column "+lexer.QuoteName(col.Name)+" "+strings.Join(facts, ", "))
 	}
 	for _, con := range t.Constraints {
-		parts = append(parts, con.String())
+		part := con.String()
+		if con.Ref != nil {
+			part += " references " + con.Ref.String()
+		}
+		parts = append(parts, part)
 	}
 	for _, index := range t.Indexes {
 		parts = append(parts, index.String())

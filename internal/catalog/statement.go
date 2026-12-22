@@ -3,6 +3,7 @@ package catalog
 import (
 	"errors"
 	"slices"
+	"strings"
 )
 
 // statements maps the words that a statement starts with to its handler. The first match counts.
@@ -35,6 +36,7 @@ var statements = []struct {
 	{"drop domain", dropType},
 	{"drop schema", dropSchema},
 	{"drop", dropListed},
+	{"comment on", commentOn},
 	{"select", query},
 	{"with", query},
 	{"insert", ignore},
@@ -138,7 +140,7 @@ func selectInto(c *Catalog, p *parser) error {
 		c.Unmodelled = append(c.Unmodelled, entry)
 		return nil
 	}
-	return c.addTable(tableDef{name: name, partial: true, listed: []Unmodelled{entry}})
+	return c.addTable(tableDef{name: name, comment: p.tokens[0].Above, partial: true, listed: []Unmodelled{entry}})
 }
 
 func createSchema(_ *Catalog, p *parser) error {
@@ -195,4 +197,65 @@ func createListed(c *Catalog, p *parser) error {
 		return nil
 	}
 	return errNotModelled
+}
+
+func commentOn(c *Catalog, p *parser) error {
+	kind := p.acceptAny("table", "column", "type", "domain", "view", "materialized view", "foreign table", "sequence")
+	if kind == "" {
+		return errNotModelled
+	}
+	path, err := p.path()
+	if err != nil {
+		return err
+	}
+	if err := p.expect("is"); err != nil {
+		return err
+	}
+	text := ""
+	if !p.accept("null") {
+		if text, err = p.text(); err != nil {
+			return err
+		}
+		text = strings.Join(strings.Fields(text), " ")
+	}
+	if !p.done() {
+		return errNotModelled
+	}
+	column := ""
+	if kind == "column" {
+		if len(path) == 1 {
+			return errNotModelled
+		}
+		column = path[len(path)-1]
+		path = path[:len(path)-1]
+	}
+	name := qualified(path)
+	if c.isListed(c.listedName(name)) {
+		return nil
+	}
+	if t := c.findType(name); t != nil && kind != "column" {
+		t.Comment = text
+		return nil
+	}
+	if kind != "table" && kind != "column" || c.findType(name) != nil {
+		return errNotModelled
+	}
+	t, err := c.table(name)
+	if err != nil {
+		return err
+	}
+	if kind == "table" {
+		t.Comment = text
+		return nil
+	}
+	if t.Parent != nil {
+		// A partition shares its columns with its parent, but not their comments.
+		return errNotModelled
+	}
+	columns, err := t.columns([]string{column})
+	if err != nil {
+		return err
+	}
+	columns[0].Comment = text
+	return nil
 }

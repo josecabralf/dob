@@ -1,6 +1,7 @@
 package mermaid
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -113,7 +114,7 @@ func TestRenderTables(t *testing.T) {
 			`CREATE TABLE t (Amount int, "Max" int, CHECK (  Amount
 				<   "Max"  -- why
 				OR Amount IS NULL ));`,
-			`%%   check (amount < "Max" OR amount IS NULL)
+			`%%   check (amount < "Max" OR amount IS NULL) -- why
 "t" {
   integer amount "null"
   integer Max "null"
@@ -199,7 +200,25 @@ func TestRenderTypes(t *testing.T) {
 	err := c.Fold("1.sql", `CREATE TYPE span AS RANGE (subtype = int4);
 		CREATE DOMAIN s.d AS citext DEFAULT 'a' NOT NULL CHECK (VALUE <> '') CHECK (length(VALUE) < 9);
 		CREATE TYPE pair AS ("X" s.d, y geometry(Point, 4326)[]);
+		-- How it goes.
 		CREATE TYPE mood AS ENUM ('it''s', 'b');
+		CREATE TYPE state AS ENUM ( -- Of a user.
+			'on', -- Can log in.
+			-- Cannot log in.
+			'off'
+		); -- Read by the API.
+		ALTER TYPE state RENAME VALUE 'off' TO 'blocked';
+		-- Where it is.
+		CREATE TYPE place AS (
+			city text, -- In English.
+			code int);
+		-- Above zero.
+		CREATE DOMAIN positive AS int
+			-- Zero means nothing.
+			CHECK (VALUE > 0);
+		COMMENT ON TYPE mood IS 'New.';
+		CREATE DOMAIN small AS int; -- Old.
+		COMMENT ON DOMAIN small IS 'Also new.';
 		CREATE TABLE t (a span, b pair, c s.missing, d citext);
 		CREATE TABLE u (a t);`)
 	if err != nil {
@@ -212,14 +231,196 @@ func TestRenderTypes(t *testing.T) {
 	header, _, _ := strings.Cut(out.String(), "\n\n")
 	_, types, _ := strings.Cut(header, "%% Types:\n")
 	want := []string{
-		"%%   enum mood: it's | b",
+		"%%   enum mood: it's | b -- New.",
 		`%%   composite pair: ("X" s.d, y geometry(Point,4326)[])`,
+		"%%   composite place: (city text, code integer) -- Where it is. city: In English",
+		"%%   domain positive: integer check (VALUE > 0) -- Above zero. Zero means nothing.",
 		"%%   domain s.d: citext not null default 'a' check (VALUE <> '') check (length(VALUE) < 9)",
+		"%%   domain small: integer -- Also new.",
+		"%%   enum state: on | blocked -- Of a user. Read by the API. on: Can log in; blocked: Cannot log in",
 		"%%   type citext: not defined in these migrations",
 		"%%   type geometry: not defined in these migrations",
 		"%%   type s.missing: not defined in these migrations",
 	}
 	if got := strings.Split(types, "\n"); !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestRenderCommentsFixture(t *testing.T) {
+	src, err := os.ReadFile("../catalog/testdata/comments/1.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `%% t: table from COMMENT ON
+%%   a: trailing a
+%%   b: above b trailing b
+%%   c: from COMMENT ON
+%%   e: trailing e, no comma
+%%   f: note for f
+%%   check (a > 0) -- trailing check
+"t" {
+  integer a "null"
+  numeric(10_2) b
+  text c "null"
+  text dd "null"
+  text e "null"
+  integer f "null"
+}
+`
+	if got := tableLines(t, string(src)); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRenderComments(t *testing.T) {
+	tests := []struct{ name, sql, want string }{
+		{
+			"each constraint and index",
+			`-- Header of the file.
+
+-- About t.
+CREATE TABLE t ( -- More about t.
+    id int
+        -- Inside the column.
+        PRIMARY KEY, -- After the column.
+    a int,
+    b int,
+    -- Why unique.
+    UNIQUE (a),
+    -- Why the pair.
+    UNIQUE (a, b),
+    FOREIGN KEY (b) REFERENCES t, -- Why the reference.
+    CHECK (a > 0) -- Why positive.
+    -- Attached to nothing.
+); -- After t.
+-- Why this index.
+CREATE INDEX ON t (b); -- After the index.
+-- Why unique again.
+CREATE UNIQUE INDEX ON t (b);
+CREATE UNIQUE INDEX ON t (id);`,
+			`%% t: About t. More about t. After t.
+%%   id: Inside the column. After the column.
+%%   check (a > 0) -- Why positive.
+%%   unique (a) -- Why unique.
+%%   unique (a, b) -- Why the pair.
+%%   foreign key (b) -- Why the reference.
+%%   index (b) -- Why this index. After the index.
+%%   unique index (b) -- Why unique again.
+"t" {
+  integer id PK, UK
+  integer a UK "null"
+  integer b FK, UK "null"
+}
+"t" |o--o| "t" : "b -> id"
+`,
+		},
+		{
+			"commas at the start of the line",
+			`CREATE TABLE t (
+    a int -- For a.
+    -- For b.
+  , b int
+  , c int -- For c.
+);`,
+			`%%   a: For a.
+%%   b: For b.
+%%   c: For c.
+"t" {
+  integer a "null"
+  integer b "null"
+  integer c "null"
+}
+`,
+		},
+		{
+			"only what an ALTER TABLE adds",
+			`CREATE TABLE t (a int);
+-- For b.
+ALTER TABLE t ADD COLUMN b int; -- After b.
+-- For the key.
+ALTER TABLE t ADD CONSTRAINT k PRIMARY KEY (a);
+-- History.
+ALTER TABLE t
+    -- For c.
+    ADD COLUMN c int, -- After c.
+    ADD COLUMN d int,
+    ADD CHECK (c > 0); -- For the check.
+-- History.
+ALTER TABLE t DROP COLUMN d;
+-- History.
+ALTER TABLE t ALTER COLUMN b SET NOT NULL;
+-- For the index.
+CREATE UNIQUE INDEX i ON t (b, c);
+ALTER TABLE t ADD UNIQUE USING INDEX i;`,
+			`%%   b: For b. After b.
+%%   c: For c. After c.
+%%   primary key (a) -- For the key.
+%%   check (c > 0) -- For the check.
+%%   unique (b, c) -- For the index.
+"t" {
+  integer a PK
+  integer b
+  integer c "null"
+}
+`,
+		},
+		{
+			"partitions, and tables with other notes",
+			`-- All events.
+CREATE TABLE "a%b" (at date, "x y" int /* Odd. */) PARTITION BY RANGE (at); -- One partition a year.
+-- Never read.
+CREATE TABLE old PARTITION OF "a%b" DEFAULT;
+-- Copied.
+CREATE TABLE c AS SELECT 1;`,
+			`%% a%b: All events. One partition a year.
+%%   named 'a%b'
+%%   x y: Odd.
+%%   partition by range (at)
+%%     old DEFAULT -- Never read.
+"a_b" {
+  date at "null"
+  integer x_y "named 'x y', null"
+}
+
+%% c: Copied.
+%%   incomplete, see "Not modelled"
+"c" {
+}
+`,
+		},
+		{
+			"COMMENT ON",
+			`-- Old.
+CREATE TABLE s.t (
+    a int, -- Old a.
+    b int, -- Old b.
+    c int -- Old c.
+);
+COMMENT ON TABLE s.t IS E'It\'s\n\tnew: \u00f1 \\ ''x''';
+COMMENT ON COLUMN s.t.a IS 'It''s new.
+Really.';
+COMMENT ON COLUMN s.t.b IS NULL;
+COMMENT ON COLUMN s.t.c IS $$New 'c'.$$;
+COMMENT ON COLUMN s.t.c IS 'One '
+    'two';
+ALTER TABLE s.t RENAME a TO aa;`,
+			`%% s.t: It's new: ñ \ 'x'
+%%   aa: It's new. Really.
+%%   c: One two
+"s.t" {
+  integer aa "null"
+  integer b "null"
+  integer c "null"
+}
+`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tableLines(t, tt.sql); got != tt.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
+			}
+		})
 	}
 }

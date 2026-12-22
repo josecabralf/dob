@@ -340,6 +340,13 @@ func (c *Catalog) Fold(file, src string) error {
 	return nil
 }
 
+func qualified(path []string) QName {
+	if len(path) == 1 {
+		return QName{"public", path[0]}
+	}
+	return QName{path[len(path)-2], path[len(path)-1]}
+}
+
 // UndefinedTypes returns the types that columns use but nothing in the migrations explains.
 func (c *Catalog) UndefinedTypes() []QName {
 	var names []QName

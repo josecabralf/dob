@@ -3,6 +3,7 @@ package lexer
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -317,10 +318,47 @@ func (t Token) IsName() bool {
 	return t.Kind == Quoted || t.Kind == Word && !reserved[t.Text]
 }
 
-// StringValue returns the value of a string without a prefix.
+// StringValue returns the value of a string.
 func (t Token) StringValue() (string, bool) {
-	if t.Kind != String || t.Raw[0] != '\'' {
+	if t.Kind != String {
 		return "", false
 	}
-	return strings.ReplaceAll(t.Raw[1:len(t.Raw)-1], "''", "'"), true
+	switch raw := t.Raw; raw[0] {
+	case '\'':
+		return strings.ReplaceAll(raw[1:len(raw)-1], "''", "'"), true
+	case '$':
+		tag := dollarTag(raw)
+		return raw[len(tag) : len(raw)-len(tag)], true
+	case 'e', 'E':
+		return unescape(raw[2 : len(raw)-1]), true
+	}
+	return "", false
+}
+
+// unescape decodes the inside of a string with the prefix E.
+func unescape(s string) string {
+	var b strings.Builder
+	for s != "" {
+		if strings.HasPrefix(s, "''") {
+			b.WriteByte('\'')
+			s = s[2:]
+			continue
+		}
+		value, multibyte, tail, err := strconv.UnquoteChar(s, '\'')
+		switch {
+		case err != nil:
+			// Postgres takes the character after an unknown escape as it is.
+			s = strings.TrimPrefix(s, `\`)
+			_, size := utf8.DecodeRuneInString(s)
+			b.WriteString(s[:size])
+			s = s[size:]
+			continue
+		case multibyte:
+			b.WriteRune(value)
+		default:
+			b.WriteByte(byte(value))
+		}
+		s = tail
+	}
+	return b.String()
 }

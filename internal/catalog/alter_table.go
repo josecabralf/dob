@@ -53,13 +53,14 @@ func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 		p.unread()
 		return one(passRest, notModelled)
 	}
+	start := p.pos
 	switch {
 	case p.accept("add"):
 		if p.atAny(tableConstraints...) {
-			return p.addConstraint(c, t)
+			return p.addConstraint(c, t, start)
 		}
 		p.accept("column")
-		return p.addColumn(c, t)
+		return p.addColumn(c, t, start)
 	case p.accept("drop constraint"):
 		ifExists := p.accept("if exists")
 		name, err := p.name()
@@ -117,17 +118,18 @@ func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 	return nil, errNotModelled
 }
 
-func (p *parser) addConstraint(c *Catalog, t *Table) ([]action, error) {
-	start := p.pos
+func (p *parser) addConstraint(c *Catalog, t *Table, start int) ([]action, error) {
+	from := p.pos
 	def, err := p.constraint("")
 	if err != nil || !p.atActionEnd() {
-		p.pos = start
+		p.pos = from
 		entry := p.unreadConstraint()
 		return []action{{pass: passRest, apply: func() error {
 			c.list(t, entry)
 			return nil
 		}}}, nil
 	}
+	def.comment = p.actionComment(start)
 	return []action{c.constraintAction(t, def)}, nil
 }
 
@@ -139,12 +141,13 @@ func (c *Catalog) constraintAction(t *Table, def constraintDef) action {
 	return a
 }
 
-func (p *parser) addColumn(c *Catalog, t *Table) ([]action, error) {
+func (p *parser) addColumn(c *Catalog, t *Table, start int) ([]action, error) {
 	ifNotExists := p.accept("if not exists")
 	def, err := p.column()
 	if err != nil {
 		return nil, err
 	}
+	def.comment = p.actionComment(start)
 	added := false
 	actions := []action{{pass: passAddColumn, apply: func() error {
 		if ifNotExists && t.findColumn(def.name) != nil {

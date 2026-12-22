@@ -129,6 +129,15 @@ func (p *parser) rename() (from, to string, err error) {
 	return from, to, err
 }
 
+// actionComment returns the comments on what the action from the token start adds. A comment above
+// the statement counts too if there is no other action.
+func (p *parser) actionComment(start int) string {
+	if p.done() && !p.tokens[start-1].Is(",") {
+		start = 0
+	}
+	return p.comment(start)
+}
+
 func alterRelation(c *Catalog, p *parser) error {
 	p.accept("if exists")
 	name, err := p.qname()

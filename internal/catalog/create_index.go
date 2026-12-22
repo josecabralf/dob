@@ -9,6 +9,7 @@ import (
 
 type indexDef struct {
 	name       string
+	comment    string
 	unique     bool
 	table      QName
 	method     string
@@ -39,6 +40,7 @@ func addIndex(c *Catalog, p *parser, unique bool) error {
 		return err
 	}
 	def.unique = unique
+	def.comment = commentsOn(p.tokens)
 	t, err := c.table(def.table)
 	listed := errors.Is(err, errNotModelled)
 	if listed {

@@ -246,6 +246,9 @@ func TestPostgres(t *testing.T) {
 			},
 		},
 		{
+			fixture: "comments",
+		},
+		{
 			fixture: "alter",
 			listed: []string{
 				"2.sql:14: table d: LIKE b INCLUDING ALL",

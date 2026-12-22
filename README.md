@@ -43,9 +43,10 @@ CREATE TABLE users (
     id UUID PRIMARY KEY,
     email CITEXT NOT NULL UNIQUE,
     status user_status NOT NULL DEFAULT 'active',
-    name VARCHAR(255)
+    name VARCHAR(255) -- Free-form, shown on invoices.
 );
 
+-- One invoice per user and month.
 CREATE TABLE invoices (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES users ON DELETE CASCADE,
@@ -61,9 +62,9 @@ The second one is `2_payments.sql`:
 ALTER TABLE users RENAME COLUMN name TO display_name;
 
 ALTER TABLE invoices RENAME COLUMN amount TO amount_cents;
-ALTER TABLE invoices
-    ALTER COLUMN amount_cents TYPE BIGINT USING amount_cents * 100,
-    ADD COLUMN paid_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE invoices ALTER COLUMN amount_cents TYPE BIGINT USING amount_cents * 100;
+-- Set when the payment provider confirms.
+ALTER TABLE invoices ADD COLUMN paid_at TIMESTAMP WITH TIME ZONE;
 CREATE INDEX ON invoices (user_id) WHERE paid_at IS NULL;
 
 CREATE VIEW unpaid AS SELECT id FROM invoices WHERE paid_at IS NULL;
@@ -83,6 +84,8 @@ erDiagram
 %%   enum user_status: active | blocked
 %%   type citext: not defined in these migrations
 
+%% invoices: One invoice per user and month.
+%%   paid_at: Set when the payment provider confirms.
 %%   check (amount_cents >= 0)
 %%   unique (user_id, month)
 %%   index (user_id) where paid_at IS NULL
@@ -95,6 +98,7 @@ erDiagram
 }
 "users" ||--o{ "invoices" : "user_id -> id, on delete cascade"
 
+%%   display_name: Free-form, shown on invoices.
 "users" {
   uuid id PK
   citext email UK
@@ -108,7 +112,7 @@ erDiagram
 
 Everything about one table is on consecutive lines, so you can search for a table by name and read only that part.
 
-- The lines that start with `%%` above a table hold its checks, unique constraints of several columns, indexes, and partitions.
+- The lines that start with `%%` above a table hold the comments on the table and its columns, its checks, unique constraints of several columns, indexes, and partitions. In these lines, the text after `--` is a comment.
 - Each column line has the type, the name, and the marks `PK`, `FK`, and `UK`. `UK` means that the column is unique by itself.
 - The quoted text on a column line holds `null`, the default, the identity, or the generated expression. A column without `null` is `NOT NULL`.
 - The lines below a table are its own foreign keys. The label reads `column -> referenced column`.
@@ -123,6 +127,16 @@ The ends of a foreign key line come from the constraints:
 | `o\|` | At most one row can refer to the same row, because the foreign key columns are unique. |
 
 Mermaid rejects some characters in names. `dob` replaces them with `_`, and writes `_` before a name such as `pk` or `2fa`. The quoted text then has the real name, such as `named 'Odd Name'`.
+
+### Where comments come from
+
+`dob` keeps the `--` and `/* */` comments of the migrations, and `COMMENT ON` for tables, columns, and types:
+
+- A comment directly above a column, a constraint, or a `CREATE` statement belongs to it. So does a comment at the end of its line. A blank line between them breaks this link.
+- A comment above an `ALTER TABLE` that only adds one column or constraint belongs to what it adds. `dob` leaves out the comments above other `ALTER` statements.
+- `COMMENT ON` replaces the comment from the source.
+
+A heading above a group of columns becomes the comment of the first column, unless a blank line follows the heading.
 
 ### What "Not modelled" means
 

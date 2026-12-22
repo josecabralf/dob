@@ -83,11 +83,36 @@ func (d *diagram) header(c *catalog.Catalog, dirs []migrations.Dir) {
 		d.line("%%%% Types:")
 	}
 	for _, t := range sortedByName(c.Types) {
-		d.line("%%%%   %s %s: %s", t.Kind, t, typeDefinition(t))
+		d.line("%%%%   %s %s: %s%s", t.Kind, t, typeDefinition(t), note(typeComment(t)))
 	}
 	for _, name := range undefined {
 		d.line("%%%%   type %s: not defined in these migrations", name)
 	}
+}
+
+// note puts a comment behind what it explains.
+func note(comment string) string {
+	if comment == "" {
+		return ""
+	}
+	return " -- " + comment
+}
+
+// typeComment has the comments of the values and attributes too, each after the name.
+func typeComment(t *catalog.Type) string {
+	var parts []string
+	add := func(name, comment string) {
+		if comment != "" {
+			parts = append(parts, name+": "+strings.TrimSuffix(comment, "."))
+		}
+	}
+	for _, value := range t.Values {
+		add(value, t.ValueComments[value])
+	}
+	for _, field := range t.Fields {
+		add(field.Name, field.Comment)
+	}
+	return lexer.JoinComments(t.Comment, strings.Join(parts, "; "))
 }
 
 func typeDefinition(t *catalog.Type) string {
@@ -142,20 +167,29 @@ func (d *diagram) table(c *catalog.Catalog, t *catalog.Table) {
 
 // notes writes what does not fit in the table's own block.
 func (d *diagram) notes(c *catalog.Catalog, t *catalog.Table) {
+	if t.Comment != "" {
+		d.line("%%%% %s: %s", t, t.Comment)
+	}
 	if t.Partial {
 		d.line(`%%%%   incomplete, see "Not modelled"`)
 	}
 	if entityName(t) != t.String() {
 		d.line("%%%%   named '%s'", t)
 	}
+	for _, col := range t.Columns {
+		if col.Comment != "" {
+			d.line("%%%%   %s: %s", col.Name, col.Comment)
+		}
+	}
+	// The table's own block shows the other constraints and indexes, but not their comments.
 	for _, con := range t.Constraints {
-		if con.Kind == catalog.Check || con.Kind == catalog.Unique && len(con.Columns) > 1 {
-			d.line("%%%%   %s", con)
+		if con.Kind == catalog.Check || con.Kind == catalog.Unique && len(con.Columns) > 1 || con.Comment != "" {
+			d.line("%%%%   %s%s", con, note(con.Comment))
 		}
 	}
 	for _, index := range t.Indexes {
-		if !index.IsPlainUnique() {
-			d.line("%%%%   %s", index)
+		if !index.IsPlainUnique() || index.Comment != "" {
+			d.line("%%%%   %s%s", index, note(index.Comment))
 		}
 	}
 	if t.Partition != nil {
@@ -173,7 +207,7 @@ func (d *diagram) partitions(c *catalog.Catalog, parent *catalog.Table, indent s
 		if t.Partition != nil {
 			line += ", " + t.Partition.String()
 		}
-		d.line("%%%%   %s", line)
+		d.line("%%%%   %s%s", line, note(t.Comment))
 		d.partitions(c, t, indent+"  ")
 	}
 }

@@ -13,11 +13,14 @@ func createType(c *Catalog, p *parser) error {
 		return existsError(name)
 	}
 	t := &Type{QName: name}
+	open := 0
 	switch {
-	case p.accept("as enum"):
+	case p.accept("as enum ("):
+		open = p.pos - 1
 		t.Kind = Enum
-		t.Values, err = p.enumValues()
+		err = p.enumValues(t)
 	case p.accept("as ("):
+		open = p.pos - 1
 		t.Kind = Composite
 		err = p.fields(c, t)
 	default:
@@ -30,31 +33,33 @@ func createType(c *Catalog, p *parser) error {
 		c.Unmodelled = append(c.Unmodelled, p.statement("type", name))
 		return nil
 	}
+	t.Comment = p.outerComment(open)
 	c.Types = append(c.Types, t)
 	return nil
 }
 
-func (p *parser) enumValues() ([]string, error) {
-	inside, err := p.group()
-	if err != nil {
-		return nil, err
-	}
-	var values []string
-	for i, t := range inside {
-		if i%2 == 1 && t.Is(",") {
-			continue
+func (p *parser) enumValues(t *Type) error {
+	t.ValueComments = map[string]string{}
+	for !p.accept(")") {
+		start := p.pos
+		value, err := p.text()
+		if err != nil {
+			return err
 		}
-		value, ok := t.StringValue()
-		if i%2 == 1 || !ok {
-			return nil, errNotModelled
+		t.Values = append(t.Values, value)
+		if comment := p.comment(start); comment != "" {
+			t.ValueComments[value] = comment
 		}
-		values = append(values, value)
+		if !p.accept(",") && !p.at(")") {
+			return errNotModelled
+		}
 	}
-	return values, nil
+	return nil
 }
 
 func (p *parser) fields(c *Catalog, t *Type) error {
 	for !p.accept(")") {
+		start := p.pos
 		name, err := p.name()
 		if err != nil {
 			return err
@@ -63,7 +68,7 @@ func (p *parser) fields(c *Catalog, t *Type) error {
 		if err != nil {
 			return err
 		}
-		t.Fields = append(t.Fields, &Column{Name: name, Type: c.resolve(typ)})
+		t.Fields = append(t.Fields, &Column{Name: name, Comment: p.comment(start), Type: c.resolve(typ)})
 		if !p.accept(",") && !p.at(")") {
 			return errNotModelled
 		}
@@ -79,7 +84,7 @@ func createDomain(c *Catalog, p *parser) error {
 	if c.findType(name) != nil {
 		return existsError(name)
 	}
-	t := &Type{QName: name, Kind: Domain}
+	t := &Type{QName: name, Kind: Domain, Comment: commentsOn(p.tokens)}
 	p.accept("as")
 	base, err := p.typ()
 	if err != nil {

@@ -93,10 +93,7 @@ func (p *parser) qname() (QName, error) {
 	if err != nil {
 		return QName{}, err
 	}
-	if len(path) == 1 {
-		return QName{"public", path[0]}, nil
-	}
-	return QName{path[len(path)-2], path[len(path)-1]}, nil
+	return qualified(path), nil
 }
 
 // names reads a list of names in parentheses.
@@ -156,6 +153,41 @@ func (p *parser) group() ([]lexer.Token, error) {
 	return p.tokens[start : p.pos-1], nil
 }
 
+// commentsOn joins the comments on the tokens.
+func commentsOn(tokens []lexer.Token) string {
+	text := ""
+	for _, t := range tokens {
+		text = lexer.JoinComments(lexer.JoinComments(text, t.Above), t.Trail)
+	}
+	return text
+}
+
+// comment returns the comments on the list element that starts at the token start and ends before
+// the next one. A comma at the start of a line has the comment above that line.
+func (p *parser) comment(start int) string {
+	text := commentsOn(p.tokens[start:p.pos])
+	if start > 0 && p.tokens[start-1].Is(",") {
+		text = lexer.JoinComments(p.tokens[start-1].Above, text)
+	}
+	if p.at(",") {
+		text = lexer.JoinComments(text, p.tokens[p.pos].Trail)
+	}
+	return text
+}
+
+// outerComment returns the comments of a statement with a list, without those of the elements.
+// The list starts after the token open, and the token before the next one closes it.
+func (p *parser) outerComment(open int) string {
+	text := commentsOn(p.tokens[:min(open+1, len(p.tokens))])
+	if last := p.pos - 1; last > open {
+		text = lexer.JoinComments(text, p.tokens[last].Trail)
+	}
+	if last := len(p.tokens) - 1; last >= p.pos {
+		text = lexer.JoinComments(text, p.tokens[last].Trail)
+	}
+	return text
+}
+
 // entry lists something that starts at the next token.
 func (p *parser) entry(object string) Unmodelled {
 	u := Unmodelled{Object: object, statement: p.tokens, File: p.file}
@@ -195,14 +227,21 @@ func (p *parser) storage(words ...string) bool {
 	return true
 }
 
+// text reads a string. Postgres joins strings that only a line break separates.
 func (p *parser) text() (string, error) {
 	if p.done() {
 		return "", errNotModelled
 	}
-	value, ok := p.tokens[p.pos].StringValue()
+	text, ok := p.tokens[p.pos].StringValue()
 	if !ok {
 		return "", errNotModelled
 	}
-	p.pos++
-	return value, nil
+	for p.pos++; !p.done() && p.tokens[p.pos].Line > p.tokens[p.pos-1].Line; p.pos++ {
+		more, ok := p.tokens[p.pos].StringValue()
+		if !ok {
+			break
+		}
+		text += more
+	}
+	return text, nil
 }

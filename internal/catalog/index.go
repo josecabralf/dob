@@ -7,6 +7,7 @@ import (
 
 type Index struct {
 	Name       string
+	Comment    string
 	Unique     bool
 	Method     string
 	Columns    []*Column // nil in place of an expression
@@ -16,7 +17,7 @@ type Index struct {
 
 func (c *Catalog) addIndex(t *Table, def indexDef) error {
 	definition := &Expr{tokens: def.definition, refs: map[int]*Column{}}
-	index := &Index{Name: def.name, Unique: def.unique, Method: def.method, Definition: definition}
+	index := &Index{Name: def.name, Comment: def.comment, Unique: def.unique, Method: def.method, Definition: definition}
 	for _, key := range def.keys {
 		var col *Column
 		if key.column != "" {

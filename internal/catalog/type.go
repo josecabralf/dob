@@ -18,9 +18,11 @@ const (
 
 type Type struct {
 	QName
-	Kind   TypeKind
-	Values []string  // enum only
-	Fields []*Column // composite only
+	Kind          TypeKind
+	Comment       string
+	Values        []string // enum only
+	ValueComments map[string]string
+	Fields        []*Column // composite only
 
 	// The rest is for domains.
 	Base    TypeRef
@@ -98,6 +100,10 @@ func (c *Catalog) renameValue(t *Type, from, to string) error {
 		return noValueError(t, from)
 	}
 	t.Values[at] = to
+	if comment, ok := t.ValueComments[from]; ok {
+		t.ValueComments[to] = comment
+		delete(t.ValueComments, from)
+	}
 	escape := func(value string) string { return strings.ReplaceAll(value, "'", "''") }
 	rename := func(typ TypeRef, value *Expr) {
 		if typ.Type != t || typ.Array || value == nil {

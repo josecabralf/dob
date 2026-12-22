@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/josecabralf/dob/internal/lexer"
 )
 
 type ConstraintKind string
@@ -19,6 +21,7 @@ const (
 type Constraint struct {
 	Kind    ConstraintKind
 	Name    string
+	Comment string
 	Columns []*Column   // for a check, the columns that its expression uses
 	Include []*Column   // key only
 	Ref     *ForeignRef // foreign key only
@@ -79,6 +82,9 @@ func mergeKeys(keys []constraintDef) []constraintDef {
 		} else if merged[i].name == "" {
 			merged[i].name = key.name
 		}
+		if i >= 0 {
+			merged[i].comment = lexer.JoinComments(merged[i].comment, key.comment)
+		}
 	}
 	return merged
 }
@@ -137,6 +143,7 @@ func (c *Catalog) useIndex(t *Table, def constraintDef) (constraintDef, error) {
 		return def, errNotModelled
 	}
 	t.Indexes = slices.Delete(t.Indexes, i, i+1)
+	def.comment = lexer.JoinComments(index.Comment, def.comment)
 	def.columns = columnNames(index.Columns)
 	for _, col := range index.Definition.columns() {
 		if !slices.Contains(index.Columns, col) {
@@ -154,7 +161,7 @@ func (c *Catalog) useIndex(t *Table, def constraintDef) (constraintDef, error) {
 }
 
 func (c *Catalog) newConstraint(t *Table, def constraintDef) (*Constraint, error) {
-	con := &Constraint{Kind: def.kind, Name: def.name}
+	con := &Constraint{Kind: def.kind, Name: def.name, Comment: def.comment}
 	columns, err := t.columns(def.columns)
 	if err != nil {
 		return nil, err
@@ -314,16 +321,14 @@ func (t *Table) IsUnique(columns []*Column) bool {
 }
 
 func (con *Constraint) String() string {
-	text := string(con.Kind) + " "
 	if con.Kind == Check {
-		return text + "(" + con.Check.String() + ")"
+		return "check (" + con.Check.String() + ")"
 	}
-	text += "(" + QuoteNames(con.Columns) + ")"
-	if con.Ref == nil {
-		return text
-	}
-	text += " references " + con.Ref.Table.String() + " (" + QuoteNames(con.Ref.Columns) + ")"
-	return text + con.Ref.Actions()
+	return string(con.Kind) + " (" + QuoteNames(con.Columns) + ")"
+}
+
+func (ref *ForeignRef) String() string {
+	return ref.Table.String() + " (" + QuoteNames(ref.Columns) + ")" + ref.Actions()
 }
 
 func (ref *ForeignRef) Actions() string {
