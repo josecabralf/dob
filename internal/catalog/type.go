@@ -36,15 +36,18 @@ type TypeRef struct {
 	Array bool
 }
 
-func (r TypeRef) String() string {
-	name := r.Name
+func (r TypeRef) name() QName {
 	if r.Type != nil {
-		name = r.Type.QName
+		return r.Type.QName
 	}
+	return r.Name
+}
+
+func (r TypeRef) String() string {
 	if r.Array {
-		return name.String() + r.Mods + "[]"
+		return r.name().String() + r.Mods + "[]"
 	}
-	return name.String() + r.Mods
+	return r.name().String() + r.Mods
 }
 
 func (c *Catalog) resolve(ref TypeRef) TypeRef {

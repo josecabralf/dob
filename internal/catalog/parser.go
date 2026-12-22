@@ -154,7 +154,7 @@ func (p *parser) group() ([]lexer.Token, error) {
 
 // entry lists something that starts at the next token.
 func (p *parser) entry(object string) Unmodelled {
-	u := Unmodelled{Object: object, File: p.file}
+	u := Unmodelled{Object: object, statement: p.tokens, File: p.file}
 	if !p.done() {
 		u.Line = p.tokens[p.pos].Line
 	}
@@ -163,7 +163,7 @@ func (p *parser) entry(object string) Unmodelled {
 
 // statement lists the object that the whole statement is about.
 func (p *parser) statement(kind string, name QName) Unmodelled {
-	return Unmodelled{Kind: kind, Name: name, File: p.file, Line: p.tokens[0].Line}
+	return Unmodelled{Kind: kind, Name: name, statement: p.tokens, File: p.file, Line: p.tokens[0].Line}
 }
 
 // owner reads the table name after the given word.

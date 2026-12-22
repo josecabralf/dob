@@ -1,6 +1,9 @@
 package catalog
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 type Index struct {
 	Name       string
@@ -59,6 +62,23 @@ func (c *Catalog) findIndex(name QName) *string {
 		}
 	}
 	return nil
+}
+
+func (c *Catalog) dropIndex(name QName, ifExists, cascade bool) error {
+	for _, t := range c.Tables {
+		for _, index := range t.Indexes {
+			if t.Schema == name.Schema && index.Name == name.Name {
+				return c.removeIndex(t, index, cascade)
+			}
+		}
+	}
+	switch {
+	case c.unlist(func(u Unmodelled) bool { return u.isRelation(name) }):
+		return nil
+	case c.hasUnknownIndex(name.Schema):
+		return errNotModelled
+	}
+	return ignoreIf(ifExists, fmt.Errorf("index %s does not exist", name))
 }
 
 // hasUnknownIndex tells whether a schema can have an index that the catalog does not know.

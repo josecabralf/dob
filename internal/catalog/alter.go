@@ -89,9 +89,7 @@ func runActions(actions []action, list func(Unmodelled)) error {
 
 // alterListed follows the name of a relation that the catalog leaves out.
 func alterListed(c *Catalog, p *parser, name QName) error {
-	if temporary := (QName{"pg_temp", name.Name}); name.Schema == "public" && c.isListed(temporary) {
-		name = temporary
-	}
+	name = c.listedName(name)
 	to := name
 	var err error
 	switch {
@@ -108,6 +106,8 @@ func alterListed(c *Catalog, p *parser, name QName) error {
 	for i := range c.Unmodelled {
 		if u := &c.Unmodelled[i]; u.isRelation(name) {
 			u.Name = to
+		} else if u.On == name {
+			u.On = to
 		}
 	}
 	return c.checkMentions(name.Name)

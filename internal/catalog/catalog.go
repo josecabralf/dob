@@ -90,8 +90,7 @@ func (c *Catalog) claim(name QName) error {
 // table returns the table that a statement names. A view or another relation
 // that is only listed gives errNotModelled.
 func (c *Catalog) table(name QName) (*Table, error) {
-	// Postgres looks for a temporary table first.
-	if name.Schema == "public" && c.isListed(QName{"pg_temp", name.Name}) {
+	if c.listedName(name) != name {
 		return nil, errNotModelled
 	}
 	if t := c.findTable(name); t != nil {
@@ -121,6 +120,7 @@ func (c *Catalog) renameSchema(from, to string) error {
 	}
 	for i := range c.Unmodelled {
 		rename(&c.Unmodelled[i].Name)
+		rename(&c.Unmodelled[i].On)
 	}
 	return c.checkMentions(from)
 }
@@ -131,6 +131,22 @@ func (c *Catalog) checkMentions(text string) error {
 	mentioned := mentions(text)
 	if slices.ContainsFunc(c.expressions(), mentioned) {
 		return errNotModelled
+	}
+	return nil
+}
+
+// checkCascade returns errNotModelled if a listed object uses all of these names. CASCADE can have
+// dropped it. What belongs to the table t does not count.
+func (c *Catalog) checkCascade(t *Table, names ...string) error {
+	for _, u := range c.Unmodelled {
+		isClause := u.Kind == "" && (u.Column != nil || u.Constraint != nil)
+		if isClause || t != nil && u.Table == t {
+			continue
+		}
+		statement := &Expr{tokens: u.statement}
+		if !slices.ContainsFunc(names, func(name string) bool { return !mentions(name)(statement) }) {
+			return errNotModelled
+		}
 	}
 	return nil
 }
@@ -172,6 +188,90 @@ func (c *Catalog) expressions() []*Expr {
 		}
 	}
 	return slices.DeleteFunc(all, func(e *Expr) bool { return e == nil })
+}
+
+// drop removes tables, types, and listed relations with what depends on them. It returns
+// errNotModelled if CASCADE can have dropped more than that.
+func (c *Catalog) drop(names []QName, cascade bool) error {
+	names = slices.Clone(names)
+	isGone := func(name QName) bool { return slices.Contains(names, name) }
+	for i := 0; i < len(names); i++ {
+		for _, t := range c.Tables {
+			if t.Parent != nil && t.Parent.QName == names[i] {
+				names = append(names, t.QName)
+			}
+		}
+		for _, t := range c.Types {
+			if t.Kind != Domain || t.Base.name() != names[i] || isGone(t.QName) {
+				continue
+			}
+			if !cascade {
+				return fmt.Errorf("type %s is still used by %s", names[i], t)
+			}
+			names = append(names, t.QName)
+		}
+	}
+	c.unlist(func(u Unmodelled) bool {
+		return u.Table != nil && isGone(u.Table.QName) || u.Type != nil && isGone(u.Type.QName) || isGone(u.On) ||
+			slices.ContainsFunc(names, u.isRelation)
+	})
+	c.Tables = slices.DeleteFunc(c.Tables, func(t *Table) bool { return isGone(t.QName) })
+	c.Types = slices.DeleteFunc(c.Types, func(t *Type) bool { return isGone(t.QName) })
+	c.removeForeignKeys(func(ref *ForeignRef) bool { return isGone(ref.Table.QName) })
+
+	var errs []error
+	for _, t := range c.Tables {
+		for _, col := range slices.Clone(t.Columns) {
+			if !isGone(col.Type.name()) {
+				continue
+			}
+			if !cascade {
+				return fmt.Errorf("type %s is still used by the column %q of %s", col.Type.name(), col.Name, t)
+			}
+			errs = append(errs, c.dropColumn(t, col, true))
+		}
+	}
+	for _, t := range c.Types {
+		for _, field := range slices.Clone(t.Fields) {
+			if !isGone(field.Type.name()) {
+				continue
+			}
+			if !cascade {
+				return fmt.Errorf("type %s is still used by the attribute %q of %s", field.Type.name(), field.Name, t)
+			}
+			t.Fields = slices.DeleteFunc(t.Fields, func(other *Column) bool { return other == field })
+		}
+	}
+	if cascade {
+		for _, name := range names {
+			errs = append(errs, c.checkMentions(name.Name), c.checkCascade(nil, name.Name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// dropSchema returns errNotModelled in the same cases as drop.
+func (c *Catalog) dropSchema(schema string, cascade bool) error {
+	var names []QName
+	for _, t := range c.Tables {
+		if t.Schema == schema {
+			names = append(names, t.QName)
+		}
+	}
+	for _, t := range c.Types {
+		if t.Schema == schema {
+			names = append(names, t.QName)
+		}
+	}
+	if len(names) > 0 && !cascade {
+		return fmt.Errorf("schema %s still has %s", schema, names[0])
+	}
+	c.unlist(func(u Unmodelled) bool { return u.Name.Schema == schema || u.On.Schema == schema })
+	err := c.drop(names, cascade)
+	if cascade {
+		err = errors.Join(err, c.checkMentions(schema), c.checkCascade(nil, schema))
+	}
+	return err
 }
 
 // typeRefs returns every use of a type.

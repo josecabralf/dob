@@ -20,9 +20,11 @@ type Unmodelled struct {
 	Type       *Type
 	Column     *Column
 	Constraint *Constraint
+	On         QName // a listed relation
 
-	File string
-	Line int // 0 for a whole file
+	statement []lexer.Token // to find what it uses
+	File      string
+	Line      int // 0 for a whole file
 }
 
 func (u Unmodelled) String() string {
@@ -38,6 +40,9 @@ func (u Unmodelled) String() string {
 		object = "constraint " + lexer.QuoteName(u.Constraint.Name) + " " + object
 	case object == "":
 		object = u.Kind + " " + u.Name.String()
+		if u.On != (QName{}) {
+			object += " on " + u.On.String()
+		}
 	}
 	switch {
 	case u.Table != nil:
@@ -74,6 +79,14 @@ func (c *Catalog) isListed(name QName) bool {
 	return slices.ContainsFunc(c.Unmodelled, func(u Unmodelled) bool { return u.isRelation(name) })
 }
 
+// listedName returns the name under which a relation is listed. Postgres looks for a temporary one first.
+func (c *Catalog) listedName(name QName) QName {
+	if temporary := (QName{"pg_temp", name.Name}); name.Schema == "public" && c.isListed(temporary) {
+		return temporary
+	}
+	return name
+}
+
 // excerpt prints the start of a statement or clause.
 func excerpt(tokens []lexer.Token) string {
 	const limit = 60
@@ -89,14 +102,25 @@ func excerpt(tokens []lexer.Token) string {
 	return lexer.Clip(text, limit) + " ..."
 }
 
-// removeListed drops the entry for the same object. If several functions share the name,
-// it keeps them all, because nothing here compares argument types.
-func (c *Catalog) removeListed(entry Unmodelled) {
+// owned ties a listed object to its table. Its own name then has no schema.
+func (c *Catalog) owned(entry Unmodelled, owner QName) Unmodelled {
+	entry.Name.Schema = ""
+	entry.Table = c.findTable(owner)
+	if entry.Table == nil {
+		entry.On = owner
+	}
+	return entry
+}
+
+// removeListed drops the entry for the same object, and tells whether there was one. If several
+// functions share the name, it keeps them all, because nothing here compares argument types.
+func (c *Catalog) removeListed(entry Unmodelled) bool {
 	same := func(u Unmodelled) bool {
-		return u.Kind == entry.Kind && u.Name == entry.Name && u.Table == entry.Table && u.Object == entry.Object
+		return u.Kind == entry.Kind && u.Name == entry.Name && u.Table == entry.Table && u.On == entry.On
 	}
 	first := slices.IndexFunc(c.Unmodelled, same)
 	if first >= 0 && !slices.ContainsFunc(c.Unmodelled[first+1:], same) {
 		c.Unmodelled = slices.Delete(c.Unmodelled, first, first+1)
 	}
+	return first >= 0
 }

@@ -29,6 +29,12 @@ var statements = []struct {
 	{"alter materialized view", alterRelation},
 	{"alter foreign table", alterRelation},
 	{"alter sequence", alterRelation},
+	{"drop table", dropTable},
+	{"drop index", dropIndex},
+	{"drop type", dropType},
+	{"drop domain", dropType},
+	{"drop schema", dropSchema},
+	{"drop", dropListed},
 	{"select", query},
 	{"with", query},
 	{"insert", ignore},
@@ -180,11 +186,7 @@ func createListed(c *Catalog, p *parser) error {
 			if err != nil {
 				return err
 			}
-			entry.Name.Schema = ""
-			entry.Table = c.findTable(owner)
-			if entry.Table == nil {
-				entry.Object = kind.words + " " + name.Name + " on " + owner.String()
-			}
+			entry = c.owned(entry, owner)
 		}
 		if replace {
 			c.removeListed(entry)

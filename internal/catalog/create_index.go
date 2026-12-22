@@ -40,7 +40,10 @@ func addIndex(c *Catalog, p *parser, unique bool) error {
 	}
 	def.unique = unique
 	t, err := c.table(def.table)
-	if err != nil {
+	listed := errors.Is(err, errNotModelled)
+	if listed {
+		t = &Table{QName: def.table}
+	} else if err != nil {
 		return err
 	}
 	entry := p.statement("index", QName{t.Schema, def.name})
@@ -57,6 +60,12 @@ func addIndex(c *Catalog, p *parser, unique bool) error {
 	}
 	if err := c.claim(entry.Name); err != nil {
 		return err
+	}
+	if listed {
+		entry.On = c.listedName(def.table)
+		entry.Object = excerpt(p.tokens)
+		c.Unmodelled = append(c.Unmodelled, entry)
+		return nil
 	}
 	if t.Parent == nil {
 		err = c.addIndex(t, def)

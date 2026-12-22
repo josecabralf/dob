@@ -84,7 +84,11 @@ func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 			if err != nil {
 				return err
 			}
-			return c.dropColumn(t, columns[0], cascade)
+			err = c.dropColumn(t, columns[0], cascade)
+			if err == nil && cascade {
+				return c.checkCascade(t, t.Name, name)
+			}
+			return err
 		})
 	case p.accept("alter"):
 		p.accept("column")
