@@ -231,6 +231,18 @@ func TestPostgres(t *testing.T) {
 				"96: ALTER TABLE w RENAME COLUMN one TO two",
 				"97: table v: ENABLE ROW LEVEL SECURITY",
 				"97: table v: OWNER TO postgres",
+				"2_partitions.sql:9: table logs_2: column note null, default 'y'",
+				"2_partitions.sql:9: table logs_2: check (note <> '')",
+				"2_partitions.sql:9: table logs_2: index (id)",
+				"2_partitions.sql:13: table logs_first: ALTER COLUMN note SET DEFAULT 'z'",
+				"2_partitions.sql:14: table logs_first: ADD CONSTRAINT own CHECK (extra > 0)",
+				"2_partitions.sql:15: table logs_first: DROP CONSTRAINT own",
+				"2_partitions.sql:17: table logs_first: detached from logs",
+				"2_partitions.sql:19: table logs_first: DROP CONSTRAINT logs_1_pkey",
+			},
+			differs: []string{
+				"> check|public.logs_first|logs_id_check|log_id|",
+				"> index|public.logs_first|logs_1_note_idx|btree||note|",
 			},
 		},
 		{

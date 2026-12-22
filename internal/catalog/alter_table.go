@@ -78,7 +78,7 @@ func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
 	one := func(pass pass, apply func() error) ([]action, error) {
 		return []action{{pass: pass, apply: apply}}, nil
 	}
-	if t.Parent != nil && !p.atAny("rename to", "set schema") {
+	if t.Parent != nil && !p.atAny("rename to", "set schema", "attach partition", "detach partition") {
 		// The catalog has no place for what a partition does not share with its parent.
 		p.unread()
 		return one(passRest, notModelled)
@@ -132,6 +132,13 @@ func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
 		p.accept("column")
 		from, to, err := p.rename()
 		return []action{{apply: func() error { return t.renameColumn(from, to) }}}, err
+	case p.accept("attach partition"):
+		return p.attachPartition(c, t)
+	case p.accept("detach partition"):
+		entry := p.entry("")
+		name, err := p.qname()
+		p.accept("concurrently")
+		return []action{{apply: func() error { return c.detachPartition(t, name, entry) }}}, err
 	}
 	return nil, errNotModelled
 }
@@ -318,4 +325,21 @@ func (p *parser) identity() (Identity, error) {
 		return IdentityByDefault, nil
 	}
 	return "", errNotModelled
+}
+
+func (p *parser) attachPartition(c *Catalog, parent *Table) ([]action, error) {
+	entry := p.entry("")
+	name, err := p.qname()
+	if err != nil {
+		return nil, err
+	}
+	bound, err := p.bound()
+	return []action{{apply: func() error {
+		t, err := c.table(name)
+		if err != nil {
+			return err
+		}
+		c.attachPartition(parent, t, &Expr{tokens: bound}, entry)
+		return nil
+	}}}, err
 }

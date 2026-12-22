@@ -244,6 +244,7 @@ func TestFoldErrors(t *testing.T) {
 		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER a DROP IDENTITY", `1.sql:2: column "a" of t has no identity`},
 		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER a DROP EXPRESSION", `1.sql:2: column "a" of t is not generated`},
 		{"CREATE TABLE t (a int); CREATE TABLE u (a int);\nALTER TABLE t RENAME TO u", "1.sql:2: u already exists"},
+		{"CREATE TABLE t (a int); CREATE TABLE u (a int);\nALTER TABLE t DETACH PARTITION u", "1.sql:2: u is not a partition of t"},
 		{
 			"CREATE TABLE t (a int, b int GENERATED ALWAYS AS (a * 2) STORED);\nALTER TABLE t DROP COLUMN a",
 			`1.sql:2: column "a" of t is still used by the generated column "b"`,

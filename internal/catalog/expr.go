@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -11,6 +12,17 @@ import (
 type Expr struct {
 	tokens []lexer.Token
 	refs   map[int]*Column // token index to column
+}
+
+func (e *Expr) relinked(t *Table) *Expr {
+	if e == nil {
+		return nil
+	}
+	refs := map[int]*Column{}
+	for i, col := range e.refs {
+		refs[i] = cmp.Or(t.findColumn(col.Name), col)
+	}
+	return &Expr{tokens: e.tokens, refs: refs}
 }
 
 // newExpr returns nil if there are no tokens.

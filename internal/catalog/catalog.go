@@ -2,6 +2,7 @@
 package catalog
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -118,6 +119,28 @@ func (c *Catalog) typeRefs() []*TypeRef {
 		}
 	}
 	return refs
+}
+
+// relink points every expression and foreign key at the columns that its table has now.
+func (c *Catalog) relink() {
+	for _, t := range c.Tables {
+		for _, col := range t.Columns {
+			col.Generated = col.Generated.relinked(t)
+		}
+		if t.Partition != nil {
+			t.Partition.Key = t.Partition.Key.relinked(t)
+		}
+		for _, con := range t.Constraints {
+			if con.Ref == nil {
+				continue
+			}
+			var columns []*Column
+			for _, col := range con.Ref.Columns {
+				columns = append(columns, cmp.Or(con.Ref.Table.findColumn(col.Name), col))
+			}
+			con.Ref.Columns = columns
+		}
+	}
 }
 
 // hasRelation tells whether a table, an index, or anything else that shares their names has this name.

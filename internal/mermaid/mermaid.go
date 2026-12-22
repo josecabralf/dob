@@ -149,11 +149,8 @@ func (d *diagram) notes(c *catalog.Catalog, t *catalog.Table) {
 		d.line("%%%%   named '%s'", t)
 	}
 	for _, con := range t.Constraints {
-		switch {
-		case con.Kind == catalog.Check:
-			d.line("%%%%   check (%s)", con.Check)
-		case con.Kind == catalog.Unique && len(con.Columns) > 1:
-			d.line("%%%%   unique (%s)", catalog.QuoteNames(con.Columns))
+		if con.Kind == catalog.Check || con.Kind == catalog.Unique && len(con.Columns) > 1 {
+			d.line("%%%%   %s", con)
 		}
 	}
 	for _, index := range t.Indexes {
@@ -189,13 +186,7 @@ func (d *diagram) relationship(t *catalog.Table, con *catalog.Constraint) {
 	if t.IsUnique(con.Columns) {
 		many = "o|"
 	}
-	label := catalog.QuoteNames(con.Columns) + " -> " + catalog.QuoteNames(con.Ref.Columns)
-	if con.Ref.OnDelete != "" {
-		label += ", on delete " + con.Ref.OnDelete
-	}
-	if con.Ref.OnUpdate != "" {
-		label += ", on update " + con.Ref.OnUpdate
-	}
+	label := catalog.QuoteNames(con.Columns) + " -> " + catalog.QuoteNames(con.Ref.Columns) + con.Ref.Actions()
 	d.line(`"%s" %s--%s "%s" : "%s"`, entityName(con.Ref.Table), one, many, entityName(t), singleQuotes(label))
 }
 

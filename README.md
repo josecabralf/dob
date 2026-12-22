@@ -130,7 +130,7 @@ Mermaid rejects some characters in names. `dob` replaces them with `_`, and writ
 
 - **Statements.** Examples are views, functions, triggers, `DO` blocks, `DROP`, and every `ALTER` except `ALTER TABLE`. The diagram does not include their effect, so read them in the source.
 - **Clauses and actions.** Examples are `DEFERRABLE`, `NOT VALID`, `COLLATE`, and `ENABLE ROW LEVEL SECURITY`. The rest of the statement is in the diagram.
-- **Tables known in part.** `CREATE TABLE ... AS`, `LIKE`, and `INHERITS` can add columns that `dob` does not know. Such a table is marked `incomplete`. `dob` lists every later statement on a column that it does not know.
+- **Tables known in part.** `CREATE TABLE ... AS`, `LIKE`, and `INHERITS` can add columns that `dob` does not know. A detached partition can have keys, checks, and indexes that `dob` does not know. Such a table is marked `incomplete`. `dob` lists every later statement on a column that it does not know.
 - **Go migrations.** They have no line number.
 
 A type that no migration defines, such as one from an extension, appears as `not defined in these migrations`.

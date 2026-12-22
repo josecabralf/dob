@@ -312,3 +312,27 @@ func (t *Table) IsUnique(columns []*Column) bool {
 	}
 	return false
 }
+
+func (con *Constraint) String() string {
+	text := string(con.Kind) + " "
+	if con.Kind == Check {
+		return text + "(" + con.Check.String() + ")"
+	}
+	text += "(" + QuoteNames(con.Columns) + ")"
+	if con.Ref == nil {
+		return text
+	}
+	text += " references " + con.Ref.Table.String() + " (" + QuoteNames(con.Ref.Columns) + ")"
+	return text + con.Ref.Actions()
+}
+
+func (ref *ForeignRef) Actions() string {
+	text := ""
+	if ref.OnDelete != "" {
+		text += ", on delete " + ref.OnDelete
+	}
+	if ref.OnUpdate != "" {
+		text += ", on update " + ref.OnUpdate
+	}
+	return text
+}
