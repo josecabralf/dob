@@ -44,39 +44,49 @@ func ReadDirs(paths []string) (*catalog.Catalog, []Dir, error) {
 }
 
 func readDir(c *catalog.Catalog, path string) (Dir, error) {
-	entries, err := os.ReadDir(path)
+	names, err := Files(path)
 	if err != nil {
 		return Dir{}, err
 	}
-	dir := Dir{Path: filepath.Clean(path)}
-	slices.SortStableFunc(entries, func(a, b os.DirEntry) int { return compareVersions(a.Name(), b.Name()) })
-	found := false
-	for _, entry := range entries {
-		name := entry.Name()
-		file := filepath.Join(path, name)
-		switch {
-		case entry.IsDir(), strings.HasSuffix(name, ".down.sql"), strings.HasSuffix(name, "_test.go"):
-			continue
-		case goMigration.MatchString(name):
-			c.Unmodelled = append(c.Unmodelled, catalog.Unmodelled{Object: "Go migration", File: file})
-		case strings.HasSuffix(name, ".sql"):
-			src, err := os.ReadFile(file)
-			if err != nil {
-				return Dir{}, err
-			}
-			if err := c.Fold(file, ForwardPart(string(src))); err != nil {
-				return Dir{}, err
-			}
-			dir.Files = append(dir.Files, name)
-		default:
-			continue
-		}
-		found = true
-	}
-	if !found {
+	if len(names) == 0 {
 		return Dir{}, fmt.Errorf("%s has no migration files", path)
 	}
+	dir := Dir{Path: filepath.Clean(path)}
+	for _, name := range names {
+		file := filepath.Join(path, name)
+		if goMigration.MatchString(name) {
+			c.Unmodelled = append(c.Unmodelled, catalog.Unmodelled{Object: "Go migration", File: file})
+			continue
+		}
+		src, err := os.ReadFile(file)
+		if err != nil {
+			return Dir{}, err
+		}
+		if err := c.Fold(file, ForwardPart(string(src))); err != nil {
+			return Dir{}, err
+		}
+		dir.Files = append(dir.Files, name)
+	}
 	return dir, nil
+}
+
+// Files returns the names of the migrations in a directory, in the order to apply them.
+func Files(path string) ([]string, error) {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case entry.IsDir(), strings.HasSuffix(name, ".down.sql"), strings.HasSuffix(name, "_test.go"):
+		case strings.HasSuffix(name, ".sql"), goMigration.MatchString(name):
+			names = append(names, name)
+		}
+	}
+	slices.SortStableFunc(names, compareVersions)
+	return names, nil
 }
 
 // compareVersions orders file names by leading number, then by name. Names without a number come last.

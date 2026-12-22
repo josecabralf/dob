@@ -18,19 +18,50 @@ go install github.com/josecabralf/dob/cmd/dob@latest
 
 ## Usage
 
-Pass the migration directories in the order in which your application applies them. `dob` prints a Markdown file to stdout:
+Create a file `dob.yaml` in your project. List the migration directories in the order in which your application applies them:
+
+```yaml
+migrations:
+  - db/core
+  - db/*
+```
+
+Run `dob` in the directory of that file. It prints a Markdown file to stdout:
 
 ```sh
-dob db/core db/billing > schema.md
+dob > schema.md
 ```
+
+These are all the ways to call `dob`:
+
+| Call | Effect |
+| --- | --- |
+| `dob` | Reads `dob.yaml` in the current directory. |
+| `dob -c path/to/dob.yaml` | Reads another config file. |
+| `dob db/core db/billing` | Reads no config file. Applies these directories in this order and prints to stdout. |
 
 In each directory, `dob` reads the `*.sql` files in the order of their leading version numbers. It does not read subdirectories. It skips the rollback part of a migration for goose, sql-migrate, dbmate, tern, and golang-migrate, and it finds out by itself which format a file has.
 
-The exit code is 0 if `dob` printed the diagram, and 1 if there was an error. An error names the file and line:
+The exit code is 0 if `dob` wrote the diagram, and 1 if there was an error.
 
-```
-dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which no earlier migration creates
-```
+## Configuration
+
+Paths in `dob.yaml` are relative to the file itself, and so are the paths in the output and in messages. The result does not depend on the directory in which you run `dob`.
+
+One config file describes one database. If your project has several databases, write one config file for each of them.
+
+| Key | Value |
+| --- | --- |
+| `migrations` | Required. A list of directories. |
+
+### `migrations`
+
+`dob` applies all files of the first directory, then all files of the second one, and so on.
+
+- An entry can be a glob, such as `db/*` or `services/*/migrations`. It expands in alphabetical order. One `*` stands for one directory level, and `**` does not work.
+- `dob` applies a directory once, at its first position. With `db/core` before `db/*`, the core schema comes first, and a new directory in `db` needs no change in the config.
+- A glob skips files and directories without migrations.
+- Put an entry that starts with `*` in quotes, because YAML gives that character another meaning.
 
 ## Example
 
@@ -108,6 +139,23 @@ erDiagram
 ```
 ````
 
+## Errors
+
+An error stops `dob`. An error in a migration names the file and line:
+
+```
+dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which no earlier migration creates
+```
+
+| Message | What to do |
+| --- | --- |
+| `open dob.yaml: no such file or directory` | Change to the directory of the config file, or pass its path with `-c`. |
+| `dob has no key ...` | Correct the name of the key in the config file. |
+| `cannot unmarshal ...` | Correct the value on that line. For example, `migrations` must be a list. |
+| `... matches no directory with migration files` | Correct the entry or remove it. Each entry must match at least one directory with migrations. |
+| `... which no earlier migration creates`, `... does not exist`, `... already exists` | Check the order of the directories in `migrations`. Also check that no directory is missing. |
+| `a change of search_path is not supported ...` | `dob` cannot read this migration. If your migration tool lets you change it, remove the statement and write the schema in front of each name. |
+
 ## How to read the output
 
 Everything about one table is on consecutive lines, so you can search for a table by name and read only that part.
@@ -151,4 +199,4 @@ A heading above a group of columns becomes the comment of the first column, unle
 
 A type that no migration defines, such as one from an extension, appears as `not defined in these migrations`.
 
-`SET search_path` is an error, because it would put tables in the wrong schema. Names without a schema belong to `public`, and the output omits `public.`.
+Names without a schema belong to `public`, and the output omits `public.`.
