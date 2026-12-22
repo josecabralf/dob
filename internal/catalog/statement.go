@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/josecabralf/dob/internal/lexer"
 )
 
 // statements maps the words that a statement starts with to its handler. The first match counts.
@@ -73,12 +75,24 @@ var listedKinds = []struct {
 }
 
 func applyStatement(c *Catalog, p *parser) error {
+	if p.at("alter") && changesOwner(p.tokens) {
+		return nil
+	}
 	for _, s := range statements {
 		if p.accept(s.words) {
 			return s.apply(c, p)
 		}
 	}
 	return errNotModelled
+}
+
+// changesOwner tells whether the only effect of an ALTER is another owner. The object does not
+// matter: pg_dump also writes ALTER TABLE for sequences that no statement creates by name.
+func changesOwner(stmt []lexer.Token) bool {
+	p := &parser{tokens: stmt}
+	before := p.until("owner to")
+	isRename := slices.ContainsFunc(before, func(t lexer.Token) bool { return t.Is("rename") })
+	return !isRename && p.accept("owner to") && p.pos == len(stmt)-1
 }
 
 func ignore(*Catalog, *parser) error {

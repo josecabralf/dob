@@ -32,6 +32,10 @@ func alterTable(c *Catalog, p *parser) error {
 
 // tableActions reads one action. An ADD COLUMN gives one more for each of its constraints.
 func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
+	if p.accept("owner to") {
+		p.skip()
+		return nil, nil
+	}
 	start := p.pos
 	// INHERIT and OF tie the table to another one, which can then add columns to it.
 	addsColumns := t.Parent == nil && p.atAny("add", "inherit", "of")

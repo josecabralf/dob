@@ -230,7 +230,6 @@ func TestPostgres(t *testing.T) {
 				"93: view w",
 				"96: ALTER TABLE w RENAME COLUMN one TO two",
 				"97: table v: ENABLE ROW LEVEL SECURITY",
-				"97: table v: OWNER TO postgres",
 				"2_partitions.sql:9: table logs_2: column note null, default 'y'",
 				"2_partitions.sql:9: table logs_2: check (note <> '')",
 				"2_partitions.sql:9: table logs_2: index (id)",
@@ -294,7 +293,6 @@ func TestPostgres(t *testing.T) {
 			fixture: "alter_other",
 			listed: []string{
 				`28: composite mood: ADD ATTRIBUTE c text COLLATE "C"`,
-				"29: composite mood: OWNER TO postgres",
 				"36: domain renamed.above: constraint is_odd not valid",
 				"37: domain renamed.above: VALIDATE CONSTRAINT odd",
 				"40: domain renamed.above: DROP CONSTRAINT IF EXISTS nope",

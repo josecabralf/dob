@@ -140,7 +140,7 @@ A heading above a group of columns becomes the comment of the first column, unle
 
 ### What "Not modelled" means
 
-`dob` applies `CREATE` statements for tables, partitions, indexes, enums, domains, and composite types. It applies `ALTER` and `DROP` for the same objects and for schemas. It ignores statements that cannot change a table, such as `INSERT` and `GRANT`. It lists everything else under "Not modelled" with the file and line:
+`dob` applies `CREATE` statements for tables, partitions, indexes, enums, domains, and composite types. It applies `ALTER` and `DROP` for the same objects and for schemas. It ignores statements that cannot change a table, such as `INSERT`, `GRANT`, and `ALTER ... OWNER TO`. It lists everything else under "Not modelled" with the file and line:
 
 - **Statements.** Examples are views, functions, triggers, and `DO` blocks. The diagram does not include their effect, so read them in the source. When a migration drops a view, function, or trigger, its entry goes away.
 - **Clauses and actions.** Examples are `DEFERRABLE`, `NOT VALID`, `COLLATE`, and `ENABLE ROW LEVEL SECURITY`. The rest of the statement is in the diagram.

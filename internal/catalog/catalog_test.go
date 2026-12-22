@@ -280,6 +280,20 @@ ALTER SCHEMA s RENAME TO s2;`,
 			},
 		},
 		{
+			"a change of owner is ignored, also for an object that is not known",
+			`ALTER TABLE t_id_seq OWNER TO u; ALTER VIEW v OWNER TO CURRENT_USER; ALTER SCHEMA s OWNER TO "U"; ALTER TYPE e OWNER TO u;
+ALTER FUNCTION f(int, text) OWNER TO u; ALTER OPERATOR FAMILY o USING btree OWNER TO u; ALTER LARGE OBJECT 1 OWNER TO u;
+CREATE TABLE t (owner int, a int) PARTITION BY LIST (a); CREATE TABLE t_1 PARTITION OF t DEFAULT;
+ALTER TABLE t ADD b int, OWNER TO u;
+ALTER TABLE t_1 OWNER TO u, CLUSTER ON i;
+ALTER TABLE t RENAME owner TO c;`,
+			[]string{
+				"column|public.t_1|1|c|integer||", "column|public.t_1|2|a|integer||", "column|public.t_1|3|b|integer||",
+				"column|public.t|1|c|integer||", "column|public.t|2|a|integer||", "column|public.t|3|b|integer||",
+				"1.sql:5: table t_1: CLUSTER ON i",
+			},
+		},
+		{
 			"pg_dump clears search_path",
 			"SELECT pg_catalog.set_config('search_path', '', false);",
 			nil,
