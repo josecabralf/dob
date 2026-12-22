@@ -209,6 +209,7 @@ dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which 
 | `relations: skipped ...: ... is not in the diagram, see "Not modelled"` | Remove the entry. `dob` lists the table or view, but does not know this column. |
 | `relations: skipped ...: ... is a partition of ...` | Use the column of the partitioned table that the warning names. |
 | `relations: skipped ...: a foreign key enforces it` | Remove the entry. The diagram shows the foreign key. |
+| `the diagram has ... characters ...` | Nothing if only agents read the file, because its text is complete. To draw the diagram, raise `maxTextSize` in the configuration of your mermaid viewer, or use one config file for each group of directories that do not refer to each other. |
 
 ## How to read the output
 

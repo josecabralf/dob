@@ -72,6 +72,10 @@ func generate(configPath string, args []string, stdout, stderr io.Writer) error 
 	if err := mermaid.Render(&out, c, dirs); err != nil {
 		return err
 	}
+	if size := mermaid.BlockSize(out.String()); size > mermaid.Limit {
+		const text = "dob: warning: the diagram has %d characters, and mermaid draws at most %d by default\n"
+		fmt.Fprintf(stderr, text, size, mermaid.Limit)
+	}
 	if cfg.Out != "" {
 		return os.WriteFile(cfg.Out, out.Bytes(), 0o644)
 	}

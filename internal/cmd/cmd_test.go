@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/josecabralf/dob/internal/testutil"
 )
@@ -359,6 +360,35 @@ dob: warning: relations: skipped t.gone -> nope.id: t.gone does not exist
 `
 	if code != 0 || stderr != warnings {
 		t.Errorf("exit code %d, got:\n%s\nwant:\n%s", code, stderr, warnings)
+	}
+}
+
+func TestSizeWarning(t *testing.T) {
+	t.Chdir(testutil.WriteFiles(t, map[string]string{"dob.yaml": "migrations: [db]\nout: schema.md\n", "db/1.sql": ""}))
+	const limit = 50_000
+	// The emoji has two UTF-16 units and four bytes, the other letter one unit and two bytes.
+	generate := func(padding int) (block, stderr string, code int) {
+		t.Helper()
+		sql := "CREATE TABLE t (a int); -- 😀é" + strings.Repeat("x", padding)
+		if err := os.WriteFile("db/1.sql", []byte(sql), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, stderr, code = runDob(t)
+		out, err := os.ReadFile("schema.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSuffix(strings.TrimPrefix(string(out), "```mermaid\n"), "```\n"), stderr, code
+	}
+	block, _, _ := generate(1)
+	padding := 1 + limit - len(utf16.Encode([]rune(block)))
+	if _, stderr, code := generate(padding); code != 0 || stderr != "" {
+		t.Errorf("at the limit: exit code %d, stderr %q", code, stderr)
+	}
+	block, stderr, code := generate(padding + 1)
+	const want = "dob: warning: the diagram has 50001 characters, and mermaid draws at most 50000 by default\n"
+	if code != 0 || stderr != want || len(block) < limit {
+		t.Errorf("above the limit: exit code %d, stderr %q, %d bytes written", code, stderr, len(block))
 	}
 }
 

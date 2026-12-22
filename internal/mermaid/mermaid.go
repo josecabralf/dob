@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/josecabralf/dob/internal/catalog"
 	"github.com/josecabralf/dob/internal/lexer"
@@ -17,6 +18,19 @@ import (
 
 const legend = `Columns are NOT NULL unless marked "null". ` +
 	`In column types "_" replaces characters mermaid rejects: core_id is core.id.`
+
+const (
+	blockStart = "```mermaid\n"
+	blockEnd   = "```\n"
+
+	Limit = 50_000 // the default of its setting maxTextSize
+)
+
+// BlockSize counts as mermaid does, in UTF-16 units.
+func BlockSize(output string) int {
+	block := strings.TrimSuffix(strings.TrimPrefix(output, blockStart), blockEnd)
+	return len(utf16.Encode([]rune(block)))
+}
 
 // diagram collects the lines of the output.
 type diagram struct {
@@ -35,14 +49,14 @@ func (d *diagram) line(format string, args ...any) {
 // Render writes the catalog as a Markdown file with one mermaid block.
 func Render(w io.Writer, c *catalog.Catalog, dirs []migrations.Dir) error {
 	d := &diagram{}
-	d.WriteString("```mermaid\nerDiagram\n")
+	d.WriteString(blockStart + "erDiagram\n")
 	d.header(c, dirs)
 	for _, t := range sortedByName(c.Tables) {
 		if t.Parent == nil {
 			d.table(c, t)
 		}
 	}
-	d.WriteString("```\n")
+	d.WriteString(blockEnd)
 	_, err := io.WriteString(w, d.String())
 	return err
 }
