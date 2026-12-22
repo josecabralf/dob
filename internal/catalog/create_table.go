@@ -153,7 +153,7 @@ func (p *parser) tableElement(def *tableDef) {
 func (p *parser) unread() Unmodelled {
 	start := p.pos
 	entry := p.entry("")
-	p.pos++
+	p.skip()
 	p.until()
 	entry.Object = excerpt(p.tokens[start:p.pos])
 	return entry
@@ -328,7 +328,7 @@ func (p *parser) columnOption(def *columnDef) error {
 		}
 		list(entry, start)
 	case p.accept("storage"), p.accept("compression"):
-		p.pos++
+		p.skip()
 	default:
 		con, err := p.constraint(def.name)
 		if err != nil {

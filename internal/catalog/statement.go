@@ -149,7 +149,7 @@ func createSchema(_ *Catalog, p *parser) error {
 		}
 	}
 	if p.accept("authorization") {
-		p.pos++
+		p.skip()
 	}
 	// What follows is CREATE statements for objects in the schema.
 	if !p.done() {

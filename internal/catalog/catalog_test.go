@@ -1,11 +1,14 @@
 package catalog_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/josecabralf/dob/internal/catalog"
+	"github.com/josecabralf/dob/internal/lexer"
 )
 
 // foldSQL folds one file and describes the catalog, with what is not modelled at the end.
@@ -336,6 +339,30 @@ func TestFoldErrors(t *testing.T) {
 		c := &catalog.Catalog{}
 		if err := c.Fold("1.sql", tt.sql); err == nil || err.Error() != tt.want {
 			t.Errorf("%s\ngot  %v\nwant %s", tt.sql, err, tt.want)
+		}
+	}
+}
+
+// A statement can end anywhere, for example in a file for another database.
+func TestCutStatements(t *testing.T) {
+	files, err := filepath.Glob("testdata/*/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokens, err := lexer.Lex(string(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &catalog.Catalog{}
+		for _, stmt := range lexer.Statements(tokens) {
+			for n := 1; n <= len(stmt); n++ {
+				c.Apply(file, stmt[:n:n]) // must not panic
+			}
 		}
 	}
 }

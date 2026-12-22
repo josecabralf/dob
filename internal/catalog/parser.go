@@ -18,6 +18,10 @@ func (p *parser) done() bool {
 	return p.pos >= len(p.tokens)
 }
 
+func (p *parser) skip() {
+	p.pos = min(p.pos+1, len(p.tokens))
+}
+
 // at tells whether the next tokens are these keywords and symbols.
 func (p *parser) at(words string) bool {
 	for i, word := range strings.Fields(words) {
@@ -187,7 +191,7 @@ func (p *parser) storage(words ...string) bool {
 	if p.acceptAny(words...) == "" {
 		return false
 	}
-	p.pos++
+	p.skip()
 	return true
 }
 

@@ -229,7 +229,7 @@ func figureName(tokens []lexer.Token) (name string, strong bool) {
 				return "", false
 			}
 		case p.accept("at time zone"):
-			p.pos++
+			p.skip()
 			name, strong = "timezone", true
 		default:
 			return "", false
