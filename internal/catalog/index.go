@@ -44,3 +44,24 @@ func (c *Catalog) addIndex(t *Table, def indexDef) error {
 	t.Indexes = append(t.Indexes, index)
 	return nil
 }
+
+// IsPlainUnique tells whether the UK mark on a column says all there is to say about the index.
+func (index *Index) IsPlainUnique() bool {
+	const oneColumn = 3 // with its parentheses
+	return index.Unique && index.Where == nil && index.Columns[0] != nil && len(index.Definition.tokens) == oneColumn
+}
+
+func (index *Index) String() string {
+	text := "index "
+	if index.Unique {
+		text = "unique index "
+	}
+	if index.Method != "btree" {
+		text += index.Method + " "
+	}
+	text += index.Definition.String()
+	if index.Where != nil {
+		text += " where " + index.Where.String()
+	}
+	return text
+}

@@ -4,6 +4,7 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/josecabralf/dob/internal/lexer"
 )
@@ -123,4 +124,29 @@ func (c *Catalog) Fold(file, src string) error {
 		}
 	}
 	return nil
+}
+
+// UndefinedTypes returns the types that columns use but nothing in the migrations explains.
+func (c *Catalog) UndefinedTypes() []QName {
+	var names []QName
+	add := func(ref TypeRef) {
+		known := ref.Type != nil || ref.Name.Schema == "pg_catalog" || c.isListed(ref.Name) || c.findTable(ref.Name) != nil
+		if !known && !slices.Contains(names, ref.Name) {
+			names = append(names, ref.Name)
+		}
+	}
+	for _, t := range c.Tables {
+		for _, col := range t.Columns {
+			add(col.Type)
+		}
+	}
+	for _, t := range c.Types {
+		if t.Kind == Domain {
+			add(t.Base)
+		}
+		for _, field := range t.Fields {
+			add(field.Type)
+		}
+	}
+	return names
 }

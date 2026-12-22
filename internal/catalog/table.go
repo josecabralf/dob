@@ -3,6 +3,9 @@ package catalog
 import (
 	"fmt"
 	"slices"
+	"strings"
+
+	"github.com/josecabralf/dob/internal/lexer"
 )
 
 type Table struct {
@@ -129,4 +132,31 @@ func (c *Catalog) newColumn(def columnDef) *Column {
 		col.Default = &Expr{tokens: def.defaultValue}
 	}
 	return col
+}
+
+// Facts describes the column without its name and type.
+func (col *Column) Facts() []string {
+	var facts []string
+	if !col.NotNull {
+		facts = append(facts, "null")
+	}
+	if col.Default != nil {
+		facts = append(facts, "default "+col.Default.String())
+	}
+	if col.Identity != "" {
+		facts = append(facts, string(col.Identity))
+	}
+	if col.Generated != nil {
+		facts = append(facts, "generated as "+col.Generated.String())
+	}
+	return facts
+}
+
+// QuoteNames writes a list of columns as SQL needs it.
+func QuoteNames(columns []*Column) string {
+	var names []string
+	for _, col := range columns {
+		names = append(names, lexer.QuoteName(col.Name))
+	}
+	return strings.Join(names, ", ")
 }

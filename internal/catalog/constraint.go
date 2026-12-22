@@ -140,3 +140,21 @@ func (c *Catalog) newForeignRef(t *Table, def constraintDef) (*ForeignRef, error
 	ref.Columns = key.Columns
 	return ref, nil
 }
+
+// IsUnique tells whether a key covers some or all of the columns.
+func (t *Table) IsUnique(columns []*Column) bool {
+	covered := func(key []*Column) bool {
+		return !slices.ContainsFunc(key, func(col *Column) bool { return !slices.Contains(columns, col) })
+	}
+	for _, con := range t.Constraints {
+		if (con.Kind == Primary || con.Kind == Unique) && covered(con.Columns) {
+			return true
+		}
+	}
+	for _, index := range t.Indexes {
+		if index.Unique && index.Where == nil && covered(index.Columns) {
+			return true
+		}
+	}
+	return false
+}
