@@ -84,7 +84,7 @@ CREATE SCHEMA s;
 CREATE TABLE moved (id int PRIMARY KEY, a int CHECK (a > 0));
 CREATE INDEX moved_a ON moved (a);
 CREATE TABLE points_there (id int REFERENCES moved, whole moved);
-ALTER TABLE moved SET SCHEMA s;
+ALTER TABLE moved SET SCHEMA s; ALTER TABLE s.moved SET SCHEMA s;
 ALTER TABLE s.moved RENAME TO moved_again;
 CREATE TABLE moved (id int PRIMARY KEY);
 CREATE INDEX moved_a ON moved (id);

@@ -59,6 +59,9 @@ func (c *Catalog) resolve(ref TypeRef) TypeRef {
 
 // renameType returns errNotModelled if an expression still has the old name.
 func (c *Catalog) renameType(t *Type, to QName) error {
+	if to == t.QName {
+		return nil
+	}
 	if c.findType(to) != nil {
 		return existsError(to)
 	}

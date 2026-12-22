@@ -192,6 +192,9 @@ func (t *Table) renameColumn(from, to string) error {
 }
 
 func (c *Catalog) renameTable(t *Table, to QName) error {
+	if to == t.QName {
+		return nil // SET SCHEMA to the schema that it is in
+	}
 	if err := c.claim(to); err != nil {
 		return err
 	}
