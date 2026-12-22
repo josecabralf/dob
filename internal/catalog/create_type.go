@@ -1,11 +1,6 @@
 package catalog
 
-import (
-	"errors"
-	"strings"
-
-	"github.com/josecabralf/dob/internal/lexer"
-)
+import "errors"
 
 var domainOptions = []string{"constraint", "not null", "null", "check", "default", "collate"}
 
@@ -49,10 +44,11 @@ func (p *parser) enumValues() ([]string, error) {
 		if i%2 == 1 && t.Is(",") {
 			continue
 		}
-		if i%2 == 1 || t.Kind != lexer.String || t.Raw[0] != '\'' {
+		value, ok := t.StringValue()
+		if i%2 == 1 || !ok {
 			return nil, errNotModelled
 		}
-		values = append(values, strings.ReplaceAll(t.Raw[1:len(t.Raw)-1], "''", "'"))
+		values = append(values, value)
 	}
 	return values, nil
 }
@@ -98,7 +94,8 @@ func createDomain(c *Catalog, p *parser) error {
 		if err := p.domainOption(c, t); err != nil {
 			p.pos = start + 1
 			p.until(domainOptions...)
-			clause.Object = "domain " + name.String() + ": " + excerpt(p.tokens[start:p.pos])
+			clause.Type = t
+			clause.Object = excerpt(p.tokens[start:p.pos])
 			c.Unmodelled = append(c.Unmodelled, clause)
 		}
 	}
@@ -124,12 +121,7 @@ func (p *parser) domainOption(c *Catalog, t *Type) error {
 		if err != nil {
 			return err
 		}
-		if conName == "" {
-			conName = freeName(t.Name, "", "check", func(name string) bool {
-				return c.hasConstraint(QName{t.Schema, name})
-			})
-		}
-		t.Checks = append(t.Checks, &Constraint{Kind: Check, Name: conName, Check: &Expr{tokens: tokens}})
+		c.addDomainCheck(t, conName, tokens)
 	default:
 		return errNotModelled
 	}

@@ -246,6 +246,23 @@ func TestPostgres(t *testing.T) {
 			},
 		},
 		{
+			fixture: "alter_other",
+			listed: []string{
+				`28: composite mood: ADD ATTRIBUTE c text COLLATE "C"`,
+				"29: composite mood: OWNER TO postgres",
+				"36: domain renamed.above: constraint is_odd not valid",
+				"37: domain renamed.above: VALIDATE CONSTRAINT odd",
+				"40: domain renamed.above: DROP CONSTRAINT IF EXISTS nope",
+				"52: view renamed.v",
+				"57: view v",
+				"60: materialized view mv2",
+				"63: sequence seq2",
+				"65: ALTER SEQUENCE seq2 RESTART WITH 5",
+				"66: type span2",
+				"69: CREATE INDEX ON mv2 (one)",
+			},
+		},
+		{
 			fixture: "names",
 			listed:  []string{"10: view clash_e_key"},
 		},

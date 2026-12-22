@@ -41,6 +41,35 @@ func (c *Catalog) removeIndex(t *Table, index *Index, cascade bool) error {
 	return c.releaseKey(t, index.Columns, cascade)
 }
 
+// findIndex returns where the name of an index is. The index of a key has the name of its constraint.
+func (c *Catalog) findIndex(name QName) *string {
+	for _, t := range c.Tables {
+		if t.Schema != name.Schema {
+			continue
+		}
+		for _, index := range t.Indexes {
+			if index.Name == name.Name {
+				return &index.Name
+			}
+		}
+		for _, con := range t.Constraints {
+			if con.Name == name.Name && (con.Kind == Primary || con.Kind == Unique) {
+				return &con.Name
+			}
+		}
+	}
+	return nil
+}
+
+// hasUnknownIndex tells whether a schema can have an index that the catalog does not know.
+func (c *Catalog) hasUnknownIndex(schema string) bool {
+	return slices.ContainsFunc(c.Tables, func(t *Table) bool {
+		return t.Schema == schema && (t.Partial || t.Parent != nil)
+	}) || slices.ContainsFunc(c.Unmodelled, func(u Unmodelled) bool {
+		return u.Table != nil && u.Table.Schema == schema && u.Kind == "constraint"
+	})
+}
+
 // IsPlainUnique tells whether the UK mark on a column says all there is to say about the index.
 func (index *Index) IsPlainUnique() bool {
 	const oneColumn = 3 // with its parentheses

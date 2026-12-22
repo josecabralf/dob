@@ -316,3 +316,11 @@ func (t Token) Is(text string) bool {
 func (t Token) IsName() bool {
 	return t.Kind == Quoted || t.Kind == Word && !reserved[t.Text]
 }
+
+// StringValue returns the value of a string without a prefix.
+func (t Token) StringValue() (string, bool) {
+	if t.Kind != String || t.Raw[0] != '\'' {
+		return "", false
+	}
+	return strings.ReplaceAll(t.Raw[1:len(t.Raw)-1], "''", "'"), true
+}

@@ -164,6 +164,40 @@ ALTER TABLE t RENAME a TO "A"; ALTER TABLE t RENAME CONSTRAINT k TO "K"; ALTER T
 			},
 		},
 		{
+			"a type that no migration creates can still change",
+			"ALTER TYPE citext RENAME TO text2;\nALTER DOMAIN d DROP NOT NULL;",
+			[]string{"1.sql:1: ALTER TYPE citext RENAME TO text2", "1.sql:2: ALTER DOMAIN d DROP NOT NULL"},
+		},
+		{
+			"an index of a table known in part can be renamed",
+			"CREATE TABLE u (a int);\nCREATE TABLE t (LIKE u INCLUDING ALL);\nALTER INDEX t_a_idx RENAME TO i;",
+			[]string{"column|public.u|1|a|integer||", "1.sql:2: table t: LIKE u INCLUDING ALL", "1.sql:3: ALTER INDEX t_a_idx RENAME TO i"},
+		},
+		{
+			"an expression can have the old name of something else than a column",
+			`CREATE TYPE s.mood AS ENUM ('ok', 'very bad'); CREATE SEQUENCE seq;
+CREATE TABLE t (s int DEFAULT nextval('s.other'), mood text, CHECK (mood <> 'ok'), CHECK (mood::s.mood <> 'very bad'), n int DEFAULT nextval('seq'));
+ALTER TYPE s.mood RENAME TO feeling;
+ALTER TYPE s.feeling RENAME VALUE 'very bad' TO 'bad';
+ALTER TYPE s.feeling RENAME VALUE 'ok' TO 'fine';
+ALTER SEQUENCE seq RENAME TO seq2;
+ALTER SCHEMA s RENAME TO s2;`,
+			[]string{
+				"check|public.t|t_mood_check1|mood|",
+				"check|public.t|t_mood_check|mood|",
+				"column|public.t|1|s|integer||default",
+				"column|public.t|2|mood|text||",
+				"column|public.t|3|n|integer||default",
+				"enum|s2.feeling|fine,bad",
+				"1.sql:1: sequence seq2",
+				"1.sql:3: enum s2.feeling: RENAME TO feeling",
+				"1.sql:4: enum s2.feeling: RENAME VALUE 'very bad' TO 'bad'",
+				"1.sql:5: enum s2.feeling: RENAME VALUE 'ok' TO 'fine'",
+				"1.sql:6: ALTER SEQUENCE seq RENAME TO seq2",
+				"1.sql:7: ALTER SCHEMA s RENAME TO s2",
+			},
+		},
+		{
 			"nothing tells whether a listed relation still exists",
 			"CREATE VIEW v AS SELECT 1;\nCREATE TABLE IF NOT EXISTS v (a int);",
 			[]string{"1.sql:1: view v", "1.sql:2: CREATE TABLE IF NOT EXISTS v (a int)"},
@@ -249,6 +283,15 @@ func TestFoldErrors(t *testing.T) {
 			"CREATE TABLE t (a int, b int GENERATED ALWAYS AS (a * 2) STORED);\nALTER TABLE t DROP COLUMN a",
 			`1.sql:2: column "a" of t is still used by the generated column "b"`,
 		},
+		{"ALTER INDEX i RENAME TO j", "1.sql:1: index i does not exist"},
+		{"CREATE TABLE t (a int UNIQUE);\nALTER INDEX t_a_key RENAME TO t", "1.sql:2: t already exists"},
+		{"CREATE TYPE e AS ENUM ('a');\nALTER TYPE e ADD VALUE 'a'", "1.sql:2: e already has the value 'a'"},
+		{"CREATE TYPE e AS ENUM ('a');\nALTER TYPE e ADD VALUE 'b' AFTER 'c'", "1.sql:2: e has no value 'c'"},
+		{"CREATE TYPE e AS ENUM ('a');\nALTER TYPE e RENAME VALUE 'b' TO 'c'", "1.sql:2: e has no value 'b'"},
+		{"CREATE TYPE e AS ENUM (); CREATE TYPE f AS (a int);\nALTER TYPE e RENAME TO f", "1.sql:2: f already exists"},
+		{"CREATE TYPE f AS (a int);\nALTER TYPE f DROP ATTRIBUTE b", `1.sql:2: attribute "b" does not exist in f`},
+		{"CREATE TYPE f AS (a int);\nALTER TYPE f ADD ATTRIBUTE a text", `1.sql:2: attribute "a" already exists in f`},
+		{"CREATE DOMAIN d AS int;\nALTER DOMAIN d DROP CONSTRAINT nope", `1.sql:2: constraint "nope" does not exist on d`},
 		{"SET search_path TO s", "1.sql:1: " + searchPath},
 		{"SET LOCAL search_path = s", "1.sql:1: " + searchPath},
 		{"SET SCHEMA 's'", "1.sql:1: " + searchPath},

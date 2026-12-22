@@ -1,9 +1,8 @@
 package catalog
 
 import (
-	"cmp"
 	"errors"
-	"slices"
+	"fmt"
 )
 
 func alterTable(c *Catalog, p *parser) error {
@@ -18,66 +17,37 @@ func alterTable(c *Catalog, p *parser) error {
 	if errors.Is(err, errNotModelled) {
 		return alterListed(c, p, name)
 	}
-	if err != nil && ifExists {
-		return nil
+	if err != nil && c.findIndex(name) != nil {
+		return renameIndex(c, p, name)
 	}
+	if err != nil {
+		return ignoreIf(ifExists, err)
+	}
+	actions, err := p.actions(func() ([]action, error) { return p.tableActions(c, t) })
 	if err != nil {
 		return err
 	}
-	var actions []action
-	for {
-		if p.done() {
-			return errNotModelled
-		}
-		start := p.pos
-		entry := p.entry("")
-		parsed, err := p.tableActions(c, t)
-		if err != nil || !p.done() && !p.at(",") {
-			parsed = []action{{pass: passRest, apply: p.unreadAction(t, start)}}
-		}
-		entry.Object = excerpt(p.tokens[start:p.pos])
-		for _, a := range parsed {
-			a.entry = entry
-			actions = append(actions, a)
-		}
-		if !p.accept(",") {
-			break
-		}
-	}
-	if !p.done() {
-		return errNotModelled
-	}
-	slices.SortStableFunc(actions, func(a, b action) int { return cmp.Compare(a.pass, b.pass) })
-	for _, a := range actions {
-		err := a.apply()
-		if errors.Is(err, errNotModelled) {
-			c.list(t, a.entry)
-		} else if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// unreadAction moves past the action that starts at the token start.
-func (p *parser) unreadAction(t *Table, start int) func() error {
-	p.pos = start
-	// INHERIT and OF tie the table to another one, which can then add columns to it.
-	addsColumns := p.atAny("add", "inherit", "of")
-	p.unread()
-	return func() error {
-		if addsColumns {
-			t.Partial = true
-		}
-		return errNotModelled
-	}
+	return runActions(actions, func(entry Unmodelled) { c.list(t, entry) })
 }
 
 // tableActions reads one action. An ADD COLUMN gives one more for each of its constraints.
 func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
-	one := func(pass pass, apply func() error) ([]action, error) {
-		return []action{{pass: pass, apply: apply}}, nil
+	start := p.pos
+	// INHERIT and OF tie the table to another one, which can then add columns to it.
+	addsColumns := t.Parent == nil && p.atAny("add", "inherit", "of")
+	actions, err := p.knownTableActions(c, t)
+	if addsColumns && (err != nil || !p.atActionEnd()) {
+		p.pos = start
+		p.unread()
+		return []action{{pass: passRest, apply: func() error {
+			t.Partial = true
+			return errNotModelled
+		}}}, nil
 	}
+	return actions, err
+}
+
+func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 	if t.Parent != nil && !p.atAny("rename to", "set schema", "attach partition", "detach partition") {
 		// The catalog has no place for what a partition does not share with its parent.
 		p.unread()
@@ -146,7 +116,7 @@ func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
 func (p *parser) addConstraint(c *Catalog, t *Table) ([]action, error) {
 	start := p.pos
 	def, err := p.constraint("")
-	if err != nil || !p.done() && !p.at(",") {
+	if err != nil || !p.atActionEnd() {
 		p.pos = start
 		entry := p.unreadConstraint()
 		return []action{{pass: passRest, apply: func() error {
@@ -290,7 +260,7 @@ func (p *parser) alterColumn(c *Catalog, t *Table) ([]action, error) {
 		ifExists := p.accept("if exists")
 		return change(passDrop, func(col *Column) error {
 			if col.Identity != IdentityAlways && col.Identity != IdentityByDefault {
-				return missingUnless(ifExists, "column %q of %s has no identity", name, t)
+				return ignoreIf(ifExists, fmt.Errorf("column %q of %s has no identity", name, t))
 			}
 			col.Identity = ""
 			return nil
@@ -308,7 +278,7 @@ func (p *parser) alterColumn(c *Catalog, t *Table) ([]action, error) {
 		ifExists := p.accept("if exists")
 		return change(passDrop, func(col *Column) error {
 			if col.Generated == nil {
-				return missingUnless(ifExists, "column %q of %s is not generated", name, t)
+				return ignoreIf(ifExists, fmt.Errorf("column %q of %s is not generated", name, t))
 			}
 			col.Generated = nil
 			return nil

@@ -126,10 +126,11 @@ Mermaid rejects some characters in names. `dob` replaces them with `_`, and writ
 
 ### What "Not modelled" means
 
-`dob` applies `CREATE` statements for tables, partitions, indexes, enums, domains, and composite types, and it applies `ALTER TABLE`. It ignores statements that cannot change a table, such as `INSERT` and `GRANT`. It lists everything else under "Not modelled" with the file and line:
+`dob` applies `CREATE` statements for tables, partitions, indexes, enums, domains, and composite types. It applies `ALTER` for the same objects and for schemas. It ignores statements that cannot change a table, such as `INSERT` and `GRANT`. It lists everything else under "Not modelled" with the file and line:
 
-- **Statements.** Examples are views, functions, triggers, `DO` blocks, `DROP`, and every `ALTER` except `ALTER TABLE`. The diagram does not include their effect, so read them in the source.
+- **Statements.** Examples are views, functions, triggers, `DO` blocks, and `DROP`. The diagram does not include their effect, so read them in the source.
 - **Clauses and actions.** Examples are `DEFERRABLE`, `NOT VALID`, `COLLATE`, and `ENABLE ROW LEVEL SECURITY`. The rest of the statement is in the diagram.
+- **Renames.** `dob` puts the current names of columns in expressions. If an expression can have the old name of a type, a schema, or an enum value, `dob` lists the statement that changed the name.
 - **Tables known in part.** `CREATE TABLE ... AS`, `LIKE`, and `INHERITS` can add columns that `dob` does not know. A detached partition can have keys, checks, and indexes that `dob` does not know. Such a table is marked `incomplete`. `dob` lists every later statement on a column that it does not know.
 - **Go migrations.** They have no line number.
 

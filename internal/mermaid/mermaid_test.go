@@ -136,6 +136,18 @@ func TestRenderTables(t *testing.T) {
 `,
 		},
 		{
+			"a default follows the names of enum values",
+			`CREATE TYPE mood AS ENUM ('ok', 'bad');
+			CREATE TABLE t (a mood DEFAULT 'bad', b mood DEFAULT 'bad'::mood, c text DEFAULT 'bad');
+			ALTER TYPE mood RENAME VALUE 'bad' TO 'it''s bad';`,
+			`"t" {
+  mood a "null, default 'it''s bad'"
+  mood b "null, default 'it''s bad'::mood"
+  text c "null, default 'bad'"
+}
+`,
+		},
+		{
 			"an added column of a partitioned table appears once",
 			`CREATE TABLE t (at date) PARTITION BY RANGE (at);
 			CREATE TABLE t_1 PARTITION OF t DEFAULT;

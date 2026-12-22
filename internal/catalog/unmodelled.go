@@ -17,6 +17,7 @@ type Unmodelled struct {
 
 	// What it belongs to, or nil.
 	Table      *Table
+	Type       *Type
 	Column     *Column
 	Constraint *Constraint
 
@@ -38,8 +39,11 @@ func (u Unmodelled) String() string {
 	case object == "":
 		object = u.Kind + " " + u.Name.String()
 	}
-	if u.Table != nil {
+	switch {
+	case u.Table != nil:
 		object = "table " + u.Table.String() + ": " + object
+	case u.Type != nil:
+		object = string(u.Type.Kind) + " " + u.Type.String() + ": " + object
 	}
 	return at + ": " + object
 }

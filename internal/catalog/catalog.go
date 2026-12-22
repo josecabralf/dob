@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/josecabralf/dob/internal/lexer"
@@ -102,6 +103,77 @@ func (c *Catalog) table(name QName) (*Table, error) {
 	return nil, fmt.Errorf("table %s does not exist", name)
 }
 
+// renameSchema returns errNotModelled if an expression still has the old name.
+func (c *Catalog) renameSchema(from, to string) error {
+	rename := func(name *QName) {
+		if name.Schema == from {
+			name.Schema = to
+		}
+	}
+	for _, t := range c.Tables {
+		rename(&t.QName)
+	}
+	for _, t := range c.Types {
+		rename(&t.QName)
+	}
+	for _, ref := range c.typeRefs() {
+		rename(&ref.Name)
+	}
+	for i := range c.Unmodelled {
+		rename(&c.Unmodelled[i].Name)
+	}
+	return c.checkMentions(from)
+}
+
+// checkMentions returns errNotModelled if an expression has this name or text. Only the names
+// of columns change in an expression, so other names can be outdated.
+func (c *Catalog) checkMentions(text string) error {
+	mentioned := mentions(text)
+	if slices.ContainsFunc(c.expressions(), mentioned) {
+		return errNotModelled
+	}
+	return nil
+}
+
+func mentions(text string) func(*Expr) bool {
+	word := regexp.MustCompile(`(^|[^\pL\pN_])` + regexp.QuoteMeta(text) + `($|[^\pL\pN_])`)
+	return func(e *Expr) bool {
+		for i, t := range e.tokens {
+			isName := t.Kind == lexer.Word || t.Kind == lexer.Quoted
+			if isName && t.Text == text && e.refs[i] == nil || t.Kind == lexer.String && word.MatchString(t.Raw) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func (c *Catalog) expressions() []*Expr {
+	var all []*Expr
+	for _, t := range c.Tables {
+		for _, col := range t.Columns {
+			all = append(all, col.Default, col.Generated)
+		}
+		for _, con := range t.Constraints {
+			all = append(all, con.Check)
+		}
+		for _, index := range t.Indexes {
+			all = append(all, index.Definition, index.Where)
+		}
+		if t.Partition != nil {
+			all = append(all, t.Partition.Key)
+		}
+		all = append(all, t.Bound)
+	}
+	for _, t := range c.Types {
+		all = append(all, t.Default)
+		for _, con := range t.Checks {
+			all = append(all, con.Check)
+		}
+	}
+	return slices.DeleteFunc(all, func(e *Expr) bool { return e == nil })
+}
+
 // typeRefs returns every use of a type.
 func (c *Catalog) typeRefs() []*TypeRef {
 	var refs []*TypeRef
@@ -151,22 +223,7 @@ func (c *Catalog) hasRelation(name QName) bool {
 	if t := c.findType(name); t != nil && t.Kind == Composite {
 		return true
 	}
-	for _, t := range c.Tables {
-		if t.Schema != name.Schema {
-			continue
-		}
-		for _, index := range t.Indexes {
-			if index.Name == name.Name {
-				return true
-			}
-		}
-		for _, con := range t.Constraints {
-			if con.Name == name.Name && (con.Kind == Primary || con.Kind == Unique) {
-				return true
-			}
-		}
-	}
-	return false
+	return c.findIndex(name) != nil
 }
 
 // Fold applies the statements of one migration file.

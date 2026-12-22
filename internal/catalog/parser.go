@@ -190,3 +190,15 @@ func (p *parser) storage(words ...string) bool {
 	p.pos++
 	return true
 }
+
+func (p *parser) text() (string, error) {
+	if p.done() {
+		return "", errNotModelled
+	}
+	value, ok := p.tokens[p.pos].StringValue()
+	if !ok {
+		return "", errNotModelled
+	}
+	p.pos++
+	return value, nil
+}

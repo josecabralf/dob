@@ -1,8 +1,13 @@
 package catalog
 
-import "fmt"
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"slices"
+)
 
-// action is one change of an ALTER TABLE.
+// action is one change of an ALTER statement.
 type action struct {
 	pass  pass
 	apply func() error
@@ -23,6 +28,63 @@ const (
 
 func notModelled() error {
 	return errNotModelled
+}
+
+func one(pass pass, apply func() error) ([]action, error) {
+	return []action{{pass: pass, apply: apply}}, nil
+}
+
+func ignoreIf(ifExists bool, err error) error {
+	if ifExists {
+		return nil
+	}
+	return err
+}
+
+// actions reads the list of actions of a statement. One that read does not understand is only listed.
+func (p *parser) actions(read func() ([]action, error)) ([]action, error) {
+	var actions []action
+	for {
+		if p.done() {
+			return nil, errNotModelled
+		}
+		start := p.pos
+		entry := p.entry("")
+		parsed, err := read()
+		if err != nil || !p.atActionEnd() {
+			p.pos = start
+			p.unread()
+			parsed = []action{{pass: passRest, apply: notModelled}}
+		}
+		entry.Object = excerpt(p.tokens[start:p.pos])
+		for _, a := range parsed {
+			a.entry = entry
+			actions = append(actions, a)
+		}
+		if p.done() {
+			return actions, nil
+		}
+		if err := p.expect(","); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (p *parser) atActionEnd() bool {
+	return p.done() || p.at(",")
+}
+
+func runActions(actions []action, list func(Unmodelled)) error {
+	slices.SortStableFunc(actions, func(a, b action) int { return cmp.Compare(a.pass, b.pass) })
+	for _, a := range actions {
+		err := a.apply()
+		if errors.Is(err, errNotModelled) {
+			list(a.entry)
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // alterListed follows the name of a relation that the catalog leaves out.
@@ -48,7 +110,7 @@ func alterListed(c *Catalog, p *parser, name QName) error {
 			u.Name = to
 		}
 	}
-	return nil
+	return c.checkMentions(name.Name)
 }
 
 func (p *parser) cascade() bool {
@@ -67,9 +129,59 @@ func (p *parser) rename() (from, to string, err error) {
 	return from, to, err
 }
 
-func missingUnless(ifExists bool, format string, args ...any) error {
-	if ifExists {
-		return nil
+func alterRelation(c *Catalog, p *parser) error {
+	p.accept("if exists")
+	name, err := p.qname()
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf(format, args...)
+	return alterListed(c, p, name)
+}
+
+func alterIndex(c *Catalog, p *parser) error {
+	ifExists := p.accept("if exists")
+	name, err := p.qname()
+	if err != nil {
+		return err
+	}
+	if c.findIndex(name) != nil {
+		return renameIndex(c, p, name)
+	}
+	if c.isListed(name) {
+		return alterListed(c, p, name)
+	}
+	if c.hasUnknownIndex(name.Schema) {
+		return errNotModelled
+	}
+	return ignoreIf(ifExists, fmt.Errorf("index %s does not exist", name))
+}
+
+func renameIndex(c *Catalog, p *parser, name QName) error {
+	if err := p.expect("rename to"); err != nil {
+		return err
+	}
+	to, err := p.name()
+	if err != nil || !p.done() {
+		return errNotModelled
+	}
+	if err := c.claim(QName{name.Schema, to}); err != nil {
+		return err
+	}
+	*c.findIndex(name) = to
+	return nil
+}
+
+func alterSchema(c *Catalog, p *parser) error {
+	from, err := p.name()
+	if err != nil {
+		return err
+	}
+	if err := p.expect("rename to"); err != nil {
+		return err
+	}
+	to, err := p.name()
+	if err != nil || !p.done() {
+		return errNotModelled
+	}
+	return c.renameSchema(from, to)
 }
