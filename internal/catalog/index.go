@@ -1,6 +1,6 @@
 package catalog
 
-import "strings"
+import "slices"
 
 type Index struct {
 	Name       string
@@ -13,8 +13,7 @@ type Index struct {
 
 func (c *Catalog) addIndex(t *Table, def indexDef) error {
 	definition := &Expr{tokens: def.definition, refs: map[int]*Column{}}
-	index := &Index{Unique: def.unique, Method: def.method, Definition: definition}
-	var names []string
+	index := &Index{Name: def.name, Unique: def.unique, Method: def.method, Definition: definition}
 	for _, key := range def.keys {
 		var col *Column
 		if key.column != "" {
@@ -23,26 +22,23 @@ func (c *Catalog) addIndex(t *Table, def indexDef) error {
 				return err
 			}
 			col = columns[0]
-			names = append(names, key.column)
-		} else {
-			names = append(names, expressionName(def.definition[key.from:key.to]))
 		}
 		definition.bind(t, key.from, key.to)
 		if !key.included {
 			index.Columns = append(index.Columns, col)
 		}
 	}
-	if def.where != nil {
-		index.Where = newExpr(def.where, t)
-	}
-	index.Name = def.name
-	if index.Name == "" {
-		index.Name = freeName(t.Name, strings.Join(distinctNames(names), "_"), "idx", func(name string) bool {
-			return c.hasRelation(QName{t.Schema, name})
-		})
-	}
+	index.Where = newExpr(def.where, t)
 	t.Indexes = append(t.Indexes, index)
 	return nil
+}
+
+func (c *Catalog) removeIndex(t *Table, index *Index, cascade bool) error {
+	t.Indexes = slices.DeleteFunc(t.Indexes, func(other *Index) bool { return other == index })
+	if !index.Unique || index.Where != nil {
+		return nil
+	}
+	return c.releaseKey(t, index.Columns, cascade)
 }
 
 // IsPlainUnique tells whether the UK mark on a column says all there is to say about the index.

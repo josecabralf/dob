@@ -107,12 +107,18 @@ func TestREADMEExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, example, _ := strings.Cut(string(readme), "```sql\n")
-	sql, rest, _ := strings.Cut(example, "```\n")
-	_, output, _ := strings.Cut(rest, "````markdown\n")
-	output, _, _ = strings.Cut(output, "````\n")
-
-	t.Chdir(testutil.WriteFiles(t, map[string]string{filepath.Join("db", "1_init.sql"): sql}))
+	rest := string(readme)
+	block := func(start, end string) string {
+		_, rest, _ = strings.Cut(rest, start)
+		text, after, _ := strings.Cut(rest, end)
+		rest = after
+		return text
+	}
+	t.Chdir(testutil.WriteFiles(t, map[string]string{
+		filepath.Join("db", "1_init.sql"):     block("```sql\n", "```\n"),
+		filepath.Join("db", "2_payments.sql"): block("```sql\n", "```\n"),
+	}))
+	output := block("````markdown\n", "````\n")
 	if stdout, stderr, _ := runDob("db"); stdout != output || stdout == "" {
 		t.Errorf("got:\n%s%s\nthe README says:\n%s", stdout, stderr, output)
 	}

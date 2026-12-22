@@ -161,6 +161,11 @@ func (p *parser) entry(object string) Unmodelled {
 	return u
 }
 
+// statement lists the object that the whole statement is about.
+func (p *parser) statement(kind string, name QName) Unmodelled {
+	return Unmodelled{Kind: kind, Name: name, File: p.file, Line: p.tokens[0].Line}
+}
+
 // owner reads the table name after the given word.
 func (p *parser) owner(word string) (QName, error) {
 	for !p.done() && !p.at(word) {

@@ -8,14 +8,29 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
+// indexName generates the name that Postgres gives an unnamed index.
+func (c *Catalog) indexName(t *Table, def indexDef) string {
+	var names []string
+	for _, key := range def.keys {
+		if key.column != "" {
+			names = append(names, key.column)
+		} else {
+			names = append(names, expressionName(def.definition[key.from:key.to]))
+		}
+	}
+	return freeName(t.Name, strings.Join(distinctNames(names), "_"), "idx", func(name string) bool {
+		return c.isTaken(QName{t.Schema, name})
+	})
+}
+
 // constraintName generates the name that Postgres gives an unnamed constraint.
-func (c *Catalog) constraintName(t *Table, con *Constraint, included []*Column) string {
+func (c *Catalog) constraintName(t *Table, kind ConstraintKind, names []string) string {
 	taken := func(name string) bool { return c.hasConstraint(QName{t.Schema, name}) }
-	columns := strings.Join(columnNames(slices.Concat(con.Columns, included)), "_")
+	columns := strings.Join(names, "_")
 	label := "key"
-	switch con.Kind {
+	switch kind {
 	case Check:
-		if len(con.Columns) != 1 {
+		if len(names) != 1 {
 			columns = ""
 		}
 		return freeName(t.Name, columns, "check", taken)
@@ -26,7 +41,7 @@ func (c *Catalog) constraintName(t *Table, con *Constraint, included []*Column) 
 	}
 	// The index of a key has the same name, so the name must be free for both.
 	return freeName(t.Name, columns, label, func(name string) bool {
-		return taken(name) || c.hasRelation(QName{t.Schema, name})
+		return taken(name) || c.isTaken(QName{t.Schema, name})
 	})
 }
 

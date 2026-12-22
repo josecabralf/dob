@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -38,6 +39,10 @@ const (
 	IdentityByDefault Identity = "identity by default"
 	Serial            Identity = "serial"
 )
+
+func columnExistsError(t *Table, name string) error {
+	return fmt.Errorf("column %q already exists in %s", name, t)
+}
 
 // root returns the table that holds the columns of t.
 func (t *Table) root() *Table {
@@ -83,37 +88,25 @@ func columnNames(columns []*Column) []string {
 // addTable adds the parts of a table in an order in which each part finds the ones it needs.
 // Postgres creates checks before keys, which decides who gets a generated name first.
 func (c *Catalog) addTable(def tableDef) error {
-	if c.hasRelation(def.name) {
-		return existsError(def.name)
+	if err := c.claim(def.name); err != nil {
+		return err
 	}
 	t := &Table{QName: def.name, Partial: def.partial}
 	c.Tables = append(c.Tables, t)
 	c.list(t, def.listed...)
 	for _, d := range def.columns {
-		t.Columns = append(t.Columns, c.newColumn(d))
-		c.list(t, d.listed...)
+		if err := c.addColumn(t, d); err != nil {
+			return err
+		}
 	}
 	for i, d := range def.columns {
-		if d.generated != nil {
-			t.Columns[i].Generated = newExpr(d.generated, t)
-		}
+		t.Columns[i].Generated = newExpr(d.generated, t)
 	}
 	if def.strategy != "" {
 		t.Partition = &Partition{Strategy: def.strategy, Key: newExpr(def.partitionKey, t)}
 	}
 
-	var checks, keys, foreign []constraintDef
-	for _, d := range def.constraints {
-		switch d.kind {
-		case Check:
-			checks = append(checks, d)
-		case Foreign:
-			foreign = append(foreign, d)
-		default:
-			keys = append(keys, d)
-		}
-	}
-	for _, d := range slices.Concat(checks, mergeKeys(keys), foreign) {
+	for _, d := range inOrder(def.constraints) {
 		if err := c.addConstraint(t, d); err != nil {
 			return err
 		}
@@ -121,7 +114,11 @@ func (c *Catalog) addTable(def tableDef) error {
 	return nil
 }
 
-func (c *Catalog) newColumn(def columnDef) *Column {
+// addColumn leaves out the generated expression, which can use a later column.
+func (c *Catalog) addColumn(t *Table, def columnDef) error {
+	if t.findColumn(def.name) != nil {
+		return columnExistsError(t, def.name)
+	}
 	col := &Column{
 		Name:     def.name,
 		Type:     c.resolve(def.typ),
@@ -131,7 +128,83 @@ func (c *Catalog) newColumn(def columnDef) *Column {
 	if def.defaultValue != nil {
 		col.Default = &Expr{tokens: def.defaultValue}
 	}
-	return col
+	t.Columns = append(t.Columns, col)
+	c.listColumn(t, col, def.listed...)
+	return nil
+}
+
+func (c *Catalog) listColumn(t *Table, col *Column, entries ...Unmodelled) {
+	for _, u := range entries {
+		u.Column = col
+		c.list(t, u)
+	}
+}
+
+// dropColumn drops the indexes and constraints that use the column too. With CASCADE, Postgres
+// also drops the generated columns that use it.
+func (c *Catalog) dropColumn(t *Table, col *Column, cascade bool) error {
+	var errs []error
+	for _, other := range slices.Clone(t.Columns) {
+		if !other.Generated.uses(col) {
+			continue
+		}
+		if !cascade {
+			return fmt.Errorf("column %q of %s is still used by the generated column %q", col.Name, t, other.Name)
+		}
+		errs = append(errs, c.dropColumn(t, other, true))
+	}
+	c.removeForeignKeys(func(ref *ForeignRef) bool { return slices.Contains(ref.Columns, col) })
+	t.Columns = slices.DeleteFunc(t.Columns, func(other *Column) bool { return other == col })
+	c.unlist(func(u Unmodelled) bool { return u.Column == col })
+	for _, con := range slices.Clone(t.Constraints) {
+		if slices.Contains(con.Columns, col) || slices.Contains(con.Include, col) {
+			errs = append(errs, c.removeConstraint(t, con, cascade))
+		}
+	}
+	for _, index := range slices.Clone(t.Indexes) {
+		if index.Definition.uses(col) || index.Where.uses(col) {
+			errs = append(errs, c.removeIndex(t, index, cascade))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (col *Column) setDefault(value *Expr) {
+	col.Default = value
+	if col.Identity == Serial {
+		col.Identity = ""
+	}
+}
+
+func (t *Table) renameColumn(from, to string) error {
+	columns, err := t.columns([]string{from})
+	if err != nil {
+		return err
+	}
+	if t.findColumn(to) != nil {
+		return columnExistsError(t, to)
+	}
+	columns[0].Name = to
+	return nil
+}
+
+func (c *Catalog) renameTable(t *Table, to QName) error {
+	if err := c.claim(to); err != nil {
+		return err
+	}
+	for i := range c.Unmodelled {
+		if u := &c.Unmodelled[i]; u.Table == t && u.Kind == "index" {
+			u.Name.Schema = to.Schema
+		}
+	}
+	// A table is also a type.
+	for _, ref := range c.typeRefs() {
+		if ref.Type == nil && ref.Name == t.QName {
+			ref.Name = to
+		}
+	}
+	t.QName = to
+	return nil
 }
 
 // Facts describes the column without its name and type.

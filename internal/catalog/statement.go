@@ -40,15 +40,14 @@ var statements = []struct {
 
 // listedKinds are the objects that CREATE can name but the catalog leaves out.
 var listedKinds = []struct {
-	words    string
-	relation bool   // it shares its names with tables
-	owner    string // word before the table that it belongs to
+	words string
+	owner string // word before the table that it belongs to
 }{
-	{words: "view", relation: true},
-	{words: "materialized view", relation: true},
-	{words: "foreign table", relation: true},
-	{words: "table", relation: true}, // temporary only, the others have a handler
-	{words: "sequence", relation: true},
+	{words: "view"},
+	{words: "materialized view"},
+	{words: "foreign table"},
+	{words: "table"}, // temporary only, the others have a handler
+	{words: "sequence"},
 	{words: "function"},
 	{words: "procedure"},
 	{words: "aggregate"},
@@ -109,7 +108,8 @@ func query(c *Catalog, p *parser) error {
 }
 
 func selectInto(c *Catalog, p *parser) error {
-	entry := Unmodelled{Object: excerpt(p.tokens), File: p.file, Line: p.tokens[0].Line}
+	entry := p.statement("", QName{})
+	entry.Object = excerpt(p.tokens)
 	p.accept("into")
 	temporary := p.acceptAny("temporary", "temp") != ""
 	p.accept("unlogged")
@@ -119,6 +119,7 @@ func selectInto(c *Catalog, p *parser) error {
 		return err
 	}
 	if temporary {
+		entry.Kind = "temporary table"
 		entry.Name = QName{"pg_temp", name.Name}
 		c.Unmodelled = append(c.Unmodelled, entry)
 		return nil
@@ -145,7 +146,6 @@ func createSchema(_ *Catalog, p *parser) error {
 
 // createListed adds an entry for an object that the catalog leaves out.
 func createListed(c *Catalog, p *parser) error {
-	entry := Unmodelled{File: p.file, Line: p.tokens[0].Line}
 	replace := p.accept("or replace")
 	p.acceptAny("global", "local")
 	temporary := p.acceptAny("temporary", "temp") != ""
@@ -159,25 +159,23 @@ func createListed(c *Catalog, p *parser) error {
 		if err != nil {
 			return err
 		}
-		entry.Object = kind.words + " " + name.String()
+		entry := p.statement(kind.words, name)
 		if temporary {
-			name.Schema = "pg_temp"
-			entry.Object = "temporary " + kind.words + " " + name.String()
+			entry.Kind = "temporary " + kind.words
+			entry.Name.Schema = "pg_temp"
 		}
-		if ifNotExists && c.isListed(name) {
+		if ifNotExists && c.isListed(entry.Name) {
 			return nil
-		}
-		if kind.relation {
-			entry.Name = name
 		}
 		if kind.owner != "" {
 			owner, err := p.owner(kind.owner)
 			if err != nil {
 				return err
 			}
+			entry.Name.Schema = ""
 			entry.Table = c.findTable(owner)
 			if entry.Table == nil {
-				entry.Object += " on " + owner.String()
+				entry.Object = kind.words + " " + name.Name + " on " + owner.String()
 			}
 		}
 		if replace {

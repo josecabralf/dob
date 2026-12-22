@@ -121,15 +121,31 @@ func TestRenderTables(t *testing.T) {
 `,
 		},
 		{
-			"expressions leave out the table name",
+			"expressions leave out the table name, which can change",
 			`CREATE TABLE s.t (a int CHECK (t.a > 0), b int, CHECK (s.t.a < t.b AND x.a > 1));
-			CREATE INDEX ON s.t ((t.a + b)) WHERE  s.t.b > 0;`,
-			`%%   check (a > 0)
-%%   check (a < b AND x.a > 1)
-%%   index ((a + b)) where b > 0
-"s.t" {
-  integer a "null"
+			CREATE INDEX ON s.t ((t.a + b)) WHERE  s.t.b > 0;
+			ALTER TABLE s.t RENAME TO u;
+			ALTER TABLE s.u RENAME a TO "A";`,
+			`%%   check ("A" > 0)
+%%   check ("A" < b AND x.a > 1)
+%%   index (("A" + b)) where b > 0
+"s.u" {
+  integer A "null"
   integer b "null"
+}
+`,
+		},
+		{
+			"an added column of a partitioned table appears once",
+			`CREATE TABLE t (at date) PARTITION BY RANGE (at);
+			CREATE TABLE t_1 PARTITION OF t DEFAULT;
+			ALTER TABLE t ADD COLUMN a int;
+			ALTER TABLE t RENAME at TO "At";`,
+			`%%   partition by range ("At")
+%%     t_1 DEFAULT
+"t" {
+  date At "null"
+  integer a "null"
 }
 `,
 		},

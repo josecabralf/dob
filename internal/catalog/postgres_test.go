@@ -217,6 +217,23 @@ func TestPostgres(t *testing.T) {
 		differs []string
 	}{
 		{
+			fixture: "alter_table",
+			listed: []string{
+				`63: table props: column i COLLATE "C"`,
+				"59: table props: column e SET START WITH 10",
+				"62: table props: column h (START WITH 5)",
+				"65: table props: ALTER i SET STATISTICS 100",
+				"76: table keyed: constraint late no inherit",
+				"76: table keyed: constraint late not valid",
+				"76: table keyed: EXCLUDE USING btree (b WITH =)",
+				"79: table keyed: DROP CONSTRAINT keyed_b_excl",
+				"93: view w",
+				"96: ALTER TABLE w RENAME COLUMN one TO two",
+				"97: table v: ENABLE ROW LEVEL SECURITY",
+				"97: table v: OWNER TO postgres",
+			},
+		},
+		{
 			fixture: "names",
 			listed:  []string{"10: view clash_e_key"},
 		},
@@ -232,6 +249,8 @@ func TestPostgres(t *testing.T) {
 				"22: table ex: EXCLUDE USING gist (r WITH &&)",
 				"22: table ex: constraint ex_id_key nulls not distinct",
 				"26: DO $x$ BEGIN PERFORM 1; END $x$",
+				"2.sql:1: table d1: constraint ck not valid",
+				"2.sql:3: table d1: ENABLE ROW LEVEL SECURITY",
 			},
 			differs: []string{"> index|public.ex|ex_r_excl|gist||r|"},
 		},
@@ -296,7 +315,8 @@ func TestPostgres(t *testing.T) {
 			}
 			var listed []string
 			for _, u := range c.Unmodelled {
-				listed = append(listed, strings.TrimPrefix(u.String(), filepath.Join("testdata", tt.fixture, "1.sql")+":"))
+				line := strings.TrimPrefix(u.String(), filepath.Join("testdata", tt.fixture)+"/")
+				listed = append(listed, strings.TrimPrefix(line, "1.sql:"))
 			}
 			if !slices.Equal(listed, tt.listed) {
 				t.Errorf("not modelled:\n%s\nwant:\n%s", strings.Join(listed, "\n"), strings.Join(tt.listed, "\n"))

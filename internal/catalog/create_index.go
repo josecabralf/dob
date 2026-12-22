@@ -43,22 +43,25 @@ func addIndex(c *Catalog, p *parser, unique bool) error {
 	if err != nil {
 		return err
 	}
-	if name := (QName{t.Schema, def.name}); def.name != "" && c.hasRelation(name) {
-		if ifNotExists {
-			return nil
-		}
-		return existsError(name)
+	entry := p.statement("index", QName{t.Schema, def.name})
+	if def.name == "" {
+		def.name = c.indexName(t, def)
+		entry.Name.Name = def.name
+		entry.Object = "index " + excerpt(def.definition)
+	}
+	if ifNotExists && c.hasRelation(entry.Name) {
+		return nil
+	}
+	if ifNotExists && c.isListed(entry.Name) {
+		return errNotModelled
+	}
+	if err := c.claim(entry.Name); err != nil {
+		return err
 	}
 	if t.Parent == nil {
 		err = c.addIndex(t, def)
 	}
 	if t.Parent != nil || errors.Is(err, errNotModelled) {
-		entry := Unmodelled{Object: "index " + lexer.QuoteName(def.name), File: p.file, Line: p.tokens[0].Line}
-		if def.name == "" {
-			entry.Object = "index " + excerpt(def.definition)
-		} else {
-			entry.Name = QName{t.Schema, def.name}
-		}
 		c.list(t, entry)
 		return nil
 	}

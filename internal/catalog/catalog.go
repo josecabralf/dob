@@ -46,7 +46,7 @@ func (c *Catalog) Apply(file string, stmt []lexer.Token) error {
 // String leaves out the schemas that Postgres searches by default.
 func (n QName) String() string {
 	switch n.Schema {
-	case "public", "pg_catalog", "pg_temp":
+	case "", "public", "pg_catalog", "pg_temp":
 		return n.Name
 	}
 	return n.Schema + "." + n.Name
@@ -70,6 +70,21 @@ func (c *Catalog) findType(name QName) *Type {
 	return nil
 }
 
+// isTaken tells whether a new relation cannot get this name.
+func (c *Catalog) isTaken(name QName) bool {
+	return c.hasRelation(name) || c.isListed(name)
+}
+
+// claim makes sure that a new relation can have this name. Postgres accepted the statement,
+// so a listed relation with the name is gone, for example because of a CASCADE.
+func (c *Catalog) claim(name QName) error {
+	if c.hasRelation(name) {
+		return existsError(name)
+	}
+	c.unlist(func(u Unmodelled) bool { return u.isRelation(name) })
+	return nil
+}
+
 // table returns the table that a statement names. A view or another relation
 // that is only listed gives errNotModelled.
 func (c *Catalog) table(name QName) (*Table, error) {
@@ -86,9 +101,28 @@ func (c *Catalog) table(name QName) (*Table, error) {
 	return nil, fmt.Errorf("table %s does not exist", name)
 }
 
+// typeRefs returns every use of a type.
+func (c *Catalog) typeRefs() []*TypeRef {
+	var refs []*TypeRef
+	for _, t := range c.Tables {
+		for _, col := range t.Columns {
+			refs = append(refs, &col.Type)
+		}
+	}
+	for _, t := range c.Types {
+		for _, field := range t.Fields {
+			refs = append(refs, &field.Type)
+		}
+		if t.Kind == Domain {
+			refs = append(refs, &t.Base)
+		}
+	}
+	return refs
+}
+
 // hasRelation tells whether a table, an index, or anything else that shares their names has this name.
 func (c *Catalog) hasRelation(name QName) bool {
-	if c.findTable(name) != nil || c.isListed(name) {
+	if c.findTable(name) != nil {
 		return true
 	}
 	if t := c.findType(name); t != nil && t.Kind == Composite {

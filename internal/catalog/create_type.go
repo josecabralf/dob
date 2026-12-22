@@ -32,9 +32,7 @@ func createType(c *Catalog, p *parser) error {
 		err = errNotModelled
 	}
 	if errors.Is(err, errNotModelled) {
-		c.Unmodelled = append(c.Unmodelled, Unmodelled{
-			Object: "type " + name.String(), Name: name, File: p.file, Line: p.tokens[0].Line,
-		})
+		c.Unmodelled = append(c.Unmodelled, p.statement("type", name))
 		return nil
 	}
 	c.Types = append(c.Types, t)
@@ -86,11 +84,10 @@ func createDomain(c *Catalog, p *parser) error {
 		return existsError(name)
 	}
 	t := &Type{QName: name, Kind: Domain}
-	entry := Unmodelled{Object: "domain " + name.String(), Name: name, File: p.file, Line: p.tokens[0].Line}
 	p.accept("as")
 	base, err := p.typ()
 	if err != nil {
-		c.Unmodelled = append(c.Unmodelled, entry)
+		c.Unmodelled = append(c.Unmodelled, p.statement("domain", name))
 		return nil
 	}
 	t.Base = c.resolve(base)

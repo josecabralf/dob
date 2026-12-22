@@ -1,11 +1,10 @@
 package catalog
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
-
-	"github.com/josecabralf/dob/internal/lexer"
 )
 
 type ConstraintKind string
@@ -21,6 +20,7 @@ type Constraint struct {
 	Kind    ConstraintKind
 	Name    string
 	Columns []*Column   // for a check, the columns that its expression uses
+	Include []*Column   // key only
 	Ref     *ForeignRef // foreign key only
 	Check   *Expr       // check only
 }
@@ -38,6 +38,22 @@ func (t *Table) primaryKey() *Constraint {
 		}
 	}
 	return nil
+}
+
+// inOrder sorts the constraints of one definition as Postgres creates them: checks, keys, foreign keys.
+func inOrder(defs []constraintDef) []constraintDef {
+	var checks, keys, foreign []constraintDef
+	for _, d := range defs {
+		switch d.kind {
+		case Check:
+			checks = append(checks, d)
+		case Foreign:
+			foreign = append(foreign, d)
+		default:
+			keys = append(keys, d)
+		}
+	}
+	return slices.Concat(checks, mergeKeys(keys), foreign)
 }
 
 // mergeKeys puts the primary key first and drops each key that repeats an earlier one,
@@ -69,9 +85,22 @@ func mergeKeys(keys []constraintDef) []constraintDef {
 
 // addConstraint adds a constraint, or lists it if it needs something that dob could not read.
 func (c *Catalog) addConstraint(t *Table, def constraintDef) error {
-	con, err := c.newConstraint(t, def)
+	def, err := c.useIndex(t, def)
+	var con *Constraint
+	if err == nil {
+		con, err = c.newConstraint(t, def)
+	}
 	if errors.Is(err, errNotModelled) {
-		c.list(t, def.source)
+		entry := def.source
+		entry.Kind = "constraint"
+		entry.Name.Name = def.name
+		if def.name == "" {
+			entry.Name.Name = c.constraintName(t, def.kind, slices.Concat(def.columns, def.include))
+		}
+		if def.ofColumn {
+			entry.Column = t.findColumn(def.columns[0])
+		}
+		c.list(t, entry)
 		return nil
 	}
 	if err != nil {
@@ -84,10 +113,44 @@ func (c *Catalog) addConstraint(t *Table, def constraintDef) error {
 	}
 	t.Constraints = append(t.Constraints, con)
 	for _, u := range def.listed {
-		u.Object = fmt.Sprintf("constraint %s %s", lexer.QuoteName(con.Name), u.Object)
+		u.Constraint = con
 		c.list(t, u)
 	}
 	return nil
+}
+
+// useIndex turns the index that USING INDEX names into the definition of a key.
+func (c *Catalog) useIndex(t *Table, def constraintDef) (constraintDef, error) {
+	if def.index == "" {
+		return def, nil
+	}
+	def.name = cmp.Or(def.name, def.index)
+	i := slices.IndexFunc(t.Indexes, func(index *Index) bool { return index.Name == def.index })
+	if i < 0 && (t.Partial || c.isListed(QName{t.Schema, def.index})) {
+		return def, errNotModelled
+	}
+	if i < 0 {
+		return def, fmt.Errorf("index %s does not exist on %s", def.index, t)
+	}
+	index := t.Indexes[i]
+	if slices.Contains(index.Columns, nil) {
+		return def, errNotModelled
+	}
+	t.Indexes = slices.Delete(t.Indexes, i, i+1)
+	def.columns = columnNames(index.Columns)
+	for _, col := range index.Definition.columns() {
+		if !slices.Contains(index.Columns, col) {
+			def.include = append(def.include, col.Name)
+		}
+	}
+	p := &parser{tokens: index.Definition.tokens}
+	p.group()
+	if !p.done() {
+		clause := def.source
+		clause.Object = excerpt(p.tokens[p.pos:])
+		def.listed = append(def.listed, clause)
+	}
+	return def, nil
 }
 
 func (c *Catalog) newConstraint(t *Table, def constraintDef) (*Constraint, error) {
@@ -97,8 +160,7 @@ func (c *Catalog) newConstraint(t *Table, def constraintDef) (*Constraint, error
 		return nil, err
 	}
 	con.Columns = columns
-	included, err := t.columns(def.include)
-	if err != nil {
+	if con.Include, err = t.columns(def.include); err != nil {
 		return nil, err
 	}
 	switch def.kind {
@@ -112,7 +174,7 @@ func (c *Catalog) newConstraint(t *Table, def constraintDef) (*Constraint, error
 		}
 	}
 	if con.Name == "" {
-		con.Name = c.constraintName(t, con, included)
+		con.Name = c.constraintName(t, con.Kind, slices.Concat(columnNames(con.Columns), def.include))
 	}
 	return con, nil
 }
@@ -139,6 +201,98 @@ func (c *Catalog) newForeignRef(t *Table, def constraintDef) (*ForeignRef, error
 	}
 	ref.Columns = key.Columns
 	return ref, nil
+}
+
+func (c *Catalog) dropConstraint(t *Table, name string, ifExists, cascade bool) error {
+	con, err := c.constraint(t, name)
+	if con != nil {
+		return c.removeConstraint(t, con, cascade)
+	}
+	listed := func(u Unmodelled) bool { return u.Table == t && u.Kind == "constraint" && u.Name.Name == name }
+	if c.unlist(listed) || ifExists && !errors.Is(err, errNotModelled) {
+		return nil
+	}
+	return err
+}
+
+// constraint returns errNotModelled if the constraint can be one that dob could not read.
+func (c *Catalog) constraint(t *Table, name string) (*Constraint, error) {
+	for _, con := range t.Constraints {
+		if con.Name == name {
+			return con, nil
+		}
+	}
+	unnamed := func(u Unmodelled) bool { return u.Table == t && u.Kind == "constraint" && u.Name.Name == "" }
+	if t.Partial || slices.ContainsFunc(c.Unmodelled, unnamed) {
+		return nil, errNotModelled
+	}
+	return nil, fmt.Errorf("constraint %q does not exist on %s", name, t)
+}
+
+func (c *Catalog) removeConstraint(t *Table, con *Constraint, cascade bool) error {
+	t.Constraints = slices.DeleteFunc(t.Constraints, func(other *Constraint) bool { return other == con })
+	c.unlist(func(u Unmodelled) bool { return u.Constraint == con })
+	if con.Kind != Primary && con.Kind != Unique {
+		return nil
+	}
+	return c.releaseKey(t, con.Columns, cascade)
+}
+
+// releaseKey drops the foreign keys that needed a key of t that is gone.
+func (c *Catalog) releaseKey(t *Table, key []*Column, cascade bool) error {
+	uses := func(ref *ForeignRef) bool { return ref.Table.root() == t && sameColumns(ref.Columns, key) }
+	if !t.hasKey(key) {
+		c.removeForeignKeys(uses)
+		return nil
+	}
+	if cascade && slices.ContainsFunc(c.Tables, func(other *Table) bool {
+		return slices.ContainsFunc(other.Constraints, func(con *Constraint) bool { return con.Ref != nil && uses(con.Ref) })
+	}) {
+		// A foreign key that used the other key stays, and nothing here knows which one it used.
+		return errNotModelled
+	}
+	return nil
+}
+
+func (c *Catalog) removeForeignKeys(match func(*ForeignRef) bool) {
+	for _, t := range c.Tables {
+		t.Constraints = slices.DeleteFunc(t.Constraints, func(con *Constraint) bool {
+			if con.Ref == nil || !match(con.Ref) {
+				return false
+			}
+			c.unlist(func(u Unmodelled) bool { return u.Constraint == con })
+			return true
+		})
+	}
+}
+
+// hasKey tells whether a foreign key can refer to these columns.
+func (t *Table) hasKey(columns []*Column) bool {
+	return slices.ContainsFunc(t.Constraints, func(con *Constraint) bool {
+		return (con.Kind == Primary || con.Kind == Unique) && sameColumns(con.Columns, columns)
+	}) || slices.ContainsFunc(t.Indexes, func(index *Index) bool {
+		return index.Unique && index.Where == nil && sameColumns(index.Columns, columns)
+	})
+}
+
+// sameColumns ignores the order.
+func sameColumns(a, b []*Column) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(col *Column) bool { return !slices.Contains(b, col) })
+}
+
+func (c *Catalog) renameConstraint(t *Table, from, to string) error {
+	con, err := c.constraint(t, from)
+	if con != nil {
+		con.Name = to
+		return nil
+	}
+	for i := range c.Unmodelled {
+		if u := &c.Unmodelled[i]; u.Table == t && u.Kind == "constraint" && u.Name.Name == from {
+			u.Name.Name = to
+			return nil
+		}
+	}
+	return err
 }
 
 // IsUnique tells whether a key covers some or all of the columns.

@@ -13,7 +13,11 @@ type Expr struct {
 	refs   map[int]*Column // token index to column
 }
 
+// newExpr returns nil if there are no tokens.
 func newExpr(tokens []lexer.Token, t *Table) *Expr {
+	if tokens == nil {
+		return nil
+	}
 	e := &Expr{tokens: tokens, refs: map[int]*Column{}}
 	e.bind(t, 0, len(tokens))
 	return e
@@ -61,6 +65,10 @@ func (e *Expr) dropQualifier(t *Table, i int) {
 	e.tokens = slices.Clone(e.tokens)
 	e.tokens[i].Spaced = e.tokens[start].Spaced
 	clear(e.tokens[start:i])
+}
+
+func (e *Expr) uses(col *Column) bool {
+	return e != nil && slices.Contains(e.columns(), col)
 }
 
 // columns returns the columns that the expression uses, in order of first use.

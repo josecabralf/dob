@@ -30,7 +30,8 @@ SELECT concat_ws('|', CASE contype WHEN 'p' THEN 'primary key' WHEN 'u' THEN 'un
     coalesce((SELECT name FROM tables WHERE oid = confrelid) || '(' || pg_temp.columns(confrelid, confkey) || ')' ||
         pg_temp.action('delete', confdeltype) || pg_temp.action('update', confupdtype), ''))
 FROM pg_constraint JOIN tables t ON t.oid = conrelid
-WHERE contype IN ('p', 'u', 'f') AND NOT relispartition;
+WHERE contype IN ('p', 'u', 'f') AND NOT relispartition
+    AND (contype <> 'f' OR conparentid = 0); -- Postgres adds a copy for each partition of the referenced table
 
 SELECT concat_ws('|', 'check', t.name, conname,
     coalesce((SELECT string_agg(attname, ',' ORDER BY attname COLLATE "C")

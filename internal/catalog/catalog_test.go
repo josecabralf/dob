@@ -36,10 +36,10 @@ func TestFold(t *testing.T) {
 		},
 		{
 			"everything else is listed by its first words",
-			"TRUNCATE t;\n\nALTER TABLE t ADD COLUMN a_rather_long_name text, ADD COLUMN b text;\nROLLBACK;\nDO $$\n" + strings.Repeat("x", 80) + "$$",
+			"TRUNCATE t;\n\nALTER VIEW v ALTER COLUMN a_rather_long_name SET DEFAULT concat('x', 'y', 'z');\nROLLBACK;\nDO $$\n" + strings.Repeat("x", 80) + "$$",
 			[]string{
 				"1.sql:1: TRUNCATE t",
-				"1.sql:3: ALTER TABLE t ADD COLUMN a_rather_long_name text, ADD COLUMN ...",
+				"1.sql:3: ALTER VIEW v ALTER COLUMN a_rather_long_name SET DEFAULT ...",
 				"1.sql:4: ROLLBACK",
 				"1.sql:5: DO ...",
 			},
@@ -91,13 +91,87 @@ func TestFold(t *testing.T) {
 			},
 		},
 		{
-			"ALTER TABLE makes the table known in part",
-			"CREATE TABLE t (a int);\nALTER TABLE ONLY t ADD COLUMN b int;\nCREATE INDEX i ON t (b);",
+			"only an added column that cannot be read makes the table known in part",
+			"CREATE TABLE t (a int);\nALTER TABLE t CLUSTER ON x, ADD COLUMN b int WHATEVER,\n ADD c int;\nCREATE INDEX i ON t (b);",
 			[]string{
 				"column|public.t|1|a|integer||",
-				"1.sql:2: table t: ADD COLUMN b int",
-				"1.sql:3: table t: index i",
+				"column|public.t|2|c|integer||",
+				"1.sql:2: table t: CLUSTER ON x",
+				"1.sql:2: table t: ADD COLUMN b int WHATEVER",
+				"1.sql:4: table t: index i",
 			},
+		},
+		{
+			"a table known in part can have the missing column",
+			`CREATE TABLE u (a int);
+CREATE TABLE t (LIKE u, b int);
+ALTER TABLE t DROP COLUMN a;
+ALTER TABLE t DROP COLUMN IF EXISTS a;
+ALTER TABLE t RENAME COLUMN a TO c;
+ALTER TABLE t ALTER COLUMN a SET NOT NULL, ALTER b SET NOT NULL;
+ALTER TABLE t ADD COLUMN IF NOT EXISTS a text UNIQUE;
+ALTER TABLE t ADD CONSTRAINT t_key UNIQUE (a, b), ADD CHECK (a > 0);
+ALTER TABLE t DROP CONSTRAINT IF EXISTS nope, DROP CONSTRAINT t_key;
+ALTER TABLE t RENAME CONSTRAINT nope TO yep;
+ALTER TABLE t ADD PRIMARY KEY USING INDEX nope;
+ALTER TABLE u ADD COLUMN t int REFERENCES t (a);`,
+			[]string{
+				"check|public.t|t_check||",
+				"column|public.t|1|b|integer|not null|",
+				"column|public.u|1|a|integer||",
+				"column|public.u|2|t|integer||",
+				"1.sql:2: table t: LIKE u",
+				"1.sql:3: table t: DROP COLUMN a",
+				"1.sql:4: table t: DROP COLUMN IF EXISTS a",
+				"1.sql:5: table t: RENAME COLUMN a TO c",
+				"1.sql:6: table t: ALTER COLUMN a SET NOT NULL",
+				"1.sql:7: table t: ADD COLUMN IF NOT EXISTS a text UNIQUE",
+				"1.sql:9: table t: DROP CONSTRAINT IF EXISTS nope",
+				"1.sql:10: table t: RENAME CONSTRAINT nope TO yep",
+				"1.sql:11: table t: PRIMARY KEY USING INDEX nope",
+				"1.sql:12: table u: column t REFERENCES t (a)",
+			},
+		},
+		{
+			"a table that inherits can get columns from its parent",
+			"CREATE TABLE t (a int);\nALTER TABLE t INHERIT u;\nALTER TABLE t ALTER b SET NOT NULL;",
+			[]string{
+				"column|public.t|1|a|integer||",
+				"1.sql:2: table t: INHERIT u",
+				"1.sql:3: table t: ALTER b SET NOT NULL",
+			},
+		},
+		{
+			"entries follow the names of what they belong to",
+			`CREATE TABLE t (a int COLLATE "C" CONSTRAINT k UNIQUE DEFERRABLE, b int COLLATE "C");
+ALTER TABLE t RENAME a TO "A"; ALTER TABLE t RENAME CONSTRAINT k TO "K"; ALTER TABLE t DROP b; ALTER TABLE t RENAME TO u;`,
+			[]string{
+				"column|public.u|1|A|integer||",
+				"unique|public.u|K|A|",
+				`1.sql:1: table u: column "A" COLLATE "C"`,
+				`1.sql:1: table u: constraint "K" deferrable`,
+			},
+		},
+		{
+			"with two equal keys, CASCADE does not say if a foreign key is gone",
+			"CREATE TABLE t (a int UNIQUE);\nCREATE UNIQUE INDEX i ON t (a);\nCREATE TABLE u (a int REFERENCES t (a));\nALTER TABLE t DROP CONSTRAINT t_a_key CASCADE;",
+			[]string{
+				"column|public.t|1|a|integer||",
+				"column|public.u|1|a|integer||",
+				"foreign key|public.u|u_a_fkey|a|public.t(a)",
+				"index|public.t|i|btree|unique|a|",
+				"1.sql:4: table t: DROP CONSTRAINT t_a_key CASCADE",
+			},
+		},
+		{
+			"nothing tells whether a listed relation still exists",
+			"CREATE VIEW v AS SELECT 1;\nCREATE TABLE IF NOT EXISTS v (a int);",
+			[]string{"1.sql:1: view v", "1.sql:2: CREATE TABLE IF NOT EXISTS v (a int)"},
+		},
+		{
+			"a new table replaces a listed relation",
+			"CREATE VIEW v AS SELECT 1;\nDO 'drop it';\nCREATE TABLE v (a int);",
+			[]string{"column|public.v|1|a|integer||", "1.sql:2: DO 'drop it'"},
 		},
 		{
 			"a constraint that cannot be read leaves the columns known",
@@ -157,6 +231,23 @@ func TestFoldErrors(t *testing.T) {
 		{"CREATE TABLE p PARTITION OF t DEFAULT", "1.sql:1: table t does not exist"},
 		{"CREATE TABLE t (a int);\nCREATE TABLE t (a int)", "1.sql:2: t already exists"},
 		{"CREATE TYPE s.t AS ENUM ('a');\nCREATE DOMAIN s.t AS int", "1.sql:2: s.t already exists"},
+		{"CREATE TABLE t (a int, a text)", `1.sql:1: column "a" already exists in t`},
+		{"ALTER TABLE t ADD COLUMN a int", "1.sql:1: table t does not exist"},
+		{"CREATE TABLE t (a int);\nALTER TABLE t DROP COLUMN nope", `1.sql:2: column "nope" does not exist in t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t RENAME nope TO b", `1.sql:2: column "nope" does not exist in t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER nope SET NOT NULL", `1.sql:2: column "nope" does not exist in t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t ADD COLUMN a int", `1.sql:2: column "a" already exists in t`},
+		{"CREATE TABLE t (a int, b int);\nALTER TABLE t RENAME a TO b", `1.sql:2: column "b" already exists in t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t DROP CONSTRAINT nope", `1.sql:2: constraint "nope" does not exist on t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t RENAME CONSTRAINT nope TO b", `1.sql:2: constraint "nope" does not exist on t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t ADD UNIQUE USING INDEX nope", "1.sql:2: index nope does not exist on t"},
+		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER a DROP IDENTITY", `1.sql:2: column "a" of t has no identity`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER a DROP EXPRESSION", `1.sql:2: column "a" of t is not generated`},
+		{"CREATE TABLE t (a int); CREATE TABLE u (a int);\nALTER TABLE t RENAME TO u", "1.sql:2: u already exists"},
+		{
+			"CREATE TABLE t (a int, b int GENERATED ALWAYS AS (a * 2) STORED);\nALTER TABLE t DROP COLUMN a",
+			`1.sql:2: column "a" of t is still used by the generated column "b"`,
+		},
 		{"SET search_path TO s", "1.sql:1: " + searchPath},
 		{"SET LOCAL search_path = s", "1.sql:1: " + searchPath},
 		{"SET SCHEMA 's'", "1.sql:1: " + searchPath},

@@ -31,6 +31,8 @@ type constraintDef struct {
 	kind               ConstraintKind
 	name               string
 	columns            []string
+	ofColumn           bool   // it is part of a column definition
+	index              string // the index that becomes the key
 	include            []string
 	refTable           QName
 	refColumns         []string
@@ -75,13 +77,15 @@ func createTable(c *Catalog, p *parser) error {
 		return err
 	}
 	if name.Schema == "pg_temp" {
-		c.Unmodelled = append(c.Unmodelled, Unmodelled{
-			Object: "temporary table " + name.String(), Name: name, File: p.file, Line: p.tokens[0].Line,
-		})
+		c.Unmodelled = append(c.Unmodelled, p.statement("temporary table", name))
 		return nil
 	}
 	if ifNotExists && c.hasRelation(name) {
 		return nil
+	}
+	if ifNotExists && c.isListed(name) {
+		// Nothing here knows whether the listed relation still exists.
+		return errNotModelled
 	}
 	if p.accept("partition of") {
 		return createPartition(c, p, name)
@@ -122,30 +126,49 @@ func (p *parser) table(name QName) tableDef {
 
 func (p *parser) tableElement(def *tableDef) {
 	start := p.pos
-	entry := p.entry("")
-	isConstraint := p.atAny(tableConstraints...)
-	var err error
-	if isConstraint {
-		var con constraintDef
-		con, err = p.constraint("")
+	if p.atAny(tableConstraints...) {
+		con, err := p.constraint("")
 		if err == nil && p.atElementEnd() {
 			def.constraints = append(def.constraints, con)
 			return
 		}
-	} else if !p.at("like") {
-		var col columnDef
-		col, err = p.column()
+		p.pos = start
+		def.listed = append(def.listed, p.unreadConstraint())
+		return
+	}
+	if !p.at("like") {
+		col, err := p.column()
 		if err == nil && p.atElementEnd() {
 			def.columns = append(def.columns, col)
 			def.constraints = append(def.constraints, col.constraints...)
 			return
 		}
+		p.pos = start
 	}
-	p.pos = start + 1
+	def.listed = append(def.listed, p.unread())
+	def.partial = true
+}
+
+// unread moves past the rest of a list element and returns the entry for it.
+func (p *parser) unread() Unmodelled {
+	start := p.pos
+	entry := p.entry("")
+	p.pos++
 	p.until()
 	entry.Object = excerpt(p.tokens[start:p.pos])
-	def.listed = append(def.listed, entry)
-	def.partial = def.partial || !isConstraint
+	return entry
+}
+
+// unreadConstraint is unread for a constraint. Its name is "" if Postgres generates one.
+func (p *parser) unreadConstraint() Unmodelled {
+	name := ""
+	if p.at("constraint") && p.pos+1 < len(p.tokens) {
+		name = p.tokens[p.pos+1].Text
+	}
+	entry := p.unread()
+	entry.Kind = "constraint"
+	entry.Name.Name = name
+	return entry
 }
 
 func (p *parser) atElementEnd() bool {
@@ -200,8 +223,8 @@ func createPartition(c *Catalog, p *parser, name QName) error {
 	if !p.done() {
 		return errNotModelled
 	}
-	if c.hasRelation(name) {
-		return existsError(name)
+	if err := c.claim(name); err != nil {
+		return err
 	}
 	c.Tables = append(c.Tables, t)
 	c.list(t, own...)
@@ -261,7 +284,7 @@ func (p *parser) column() (columnDef, error) {
 
 func (p *parser) columnOption(def *columnDef) error {
 	list := func(entry Unmodelled, start int) {
-		entry.Object = "column " + lexer.QuoteName(def.name) + " " + excerpt(p.tokens[start:p.pos])
+		entry.Object = excerpt(p.tokens[start:p.pos])
 		def.listed = append(def.listed, entry)
 	}
 	start := p.pos
@@ -311,7 +334,6 @@ func (p *parser) columnOption(def *columnDef) error {
 		if err != nil {
 			return err
 		}
-		con.source.Object = "column " + lexer.QuoteName(def.name) + " " + con.source.Object
 		def.constraints = append(def.constraints, con)
 	}
 	return nil
@@ -320,7 +342,7 @@ func (p *parser) columnOption(def *columnDef) error {
 // constraint reads a constraint of a table, or of one column if column is not "".
 func (p *parser) constraint(column string) (constraintDef, error) {
 	start := p.pos
-	def := constraintDef{source: p.entry("")}
+	def := constraintDef{source: p.entry(""), ofColumn: column != ""}
 	fail := func(err error) (constraintDef, error) { return constraintDef{}, err }
 	var err error
 	if p.accept("constraint") {
@@ -344,9 +366,15 @@ func (p *parser) constraint(column string) (constraintDef, error) {
 	default:
 		return fail(errNotModelled)
 	}
-	if column != "" && def.kind != Check {
+	switch {
+	case def.kind == Check:
+	case column != "":
 		def.columns = []string{column}
-	} else if def.kind != Check {
+	case p.accept("using index"):
+		if def.index, err = p.name(); err != nil {
+			return fail(err)
+		}
+	default:
 		if def.columns, err = p.names(); err != nil {
 			return fail(err)
 		}

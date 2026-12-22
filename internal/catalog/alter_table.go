@@ -1,18 +1,321 @@
 package catalog
 
-// alterTable lists the change. The table can then have columns that the catalog does not know.
+import (
+	"cmp"
+	"errors"
+	"slices"
+)
+
 func alterTable(c *Catalog, p *parser) error {
-	p.accept("if exists")
+	ifExists := p.accept("if exists")
 	p.accept("only")
 	name, err := p.qname()
 	if err != nil {
 		return err
 	}
+	p.accept("*")
 	t, err := c.table(name)
+	if errors.Is(err, errNotModelled) {
+		return alterListed(c, p, name)
+	}
+	if err != nil && ifExists {
+		return nil
+	}
 	if err != nil {
+		return err
+	}
+	var actions []action
+	for {
+		if p.done() {
+			return errNotModelled
+		}
+		start := p.pos
+		entry := p.entry("")
+		parsed, err := p.tableActions(c, t)
+		if err != nil || !p.done() && !p.at(",") {
+			parsed = []action{{pass: passRest, apply: p.unreadAction(t, start)}}
+		}
+		entry.Object = excerpt(p.tokens[start:p.pos])
+		for _, a := range parsed {
+			a.entry = entry
+			actions = append(actions, a)
+		}
+		if !p.accept(",") {
+			break
+		}
+	}
+	if !p.done() {
 		return errNotModelled
 	}
-	t.root().Partial = true
-	c.list(t, Unmodelled{Object: excerpt(p.tokens[p.pos:]), File: p.file, Line: p.tokens[0].Line})
+	slices.SortStableFunc(actions, func(a, b action) int { return cmp.Compare(a.pass, b.pass) })
+	for _, a := range actions {
+		err := a.apply()
+		if errors.Is(err, errNotModelled) {
+			c.list(t, a.entry)
+		} else if err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// unreadAction moves past the action that starts at the token start.
+func (p *parser) unreadAction(t *Table, start int) func() error {
+	p.pos = start
+	// INHERIT and OF tie the table to another one, which can then add columns to it.
+	addsColumns := p.atAny("add", "inherit", "of")
+	p.unread()
+	return func() error {
+		if addsColumns {
+			t.Partial = true
+		}
+		return errNotModelled
+	}
+}
+
+// tableActions reads one action. An ADD COLUMN gives one more for each of its constraints.
+func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
+	one := func(pass pass, apply func() error) ([]action, error) {
+		return []action{{pass: pass, apply: apply}}, nil
+	}
+	if t.Parent != nil && !p.atAny("rename to", "set schema") {
+		// The catalog has no place for what a partition does not share with its parent.
+		p.unread()
+		return one(passRest, notModelled)
+	}
+	switch {
+	case p.accept("add"):
+		if p.atAny(tableConstraints...) {
+			return p.addConstraint(c, t)
+		}
+		p.accept("column")
+		return p.addColumn(c, t)
+	case p.accept("drop constraint"):
+		ifExists := p.accept("if exists")
+		name, err := p.name()
+		if err != nil {
+			return nil, err
+		}
+		cascade := p.cascade()
+		return one(passDrop, func() error { return c.dropConstraint(t, name, ifExists, cascade) })
+	case p.accept("drop"):
+		p.accept("column")
+		ifExists := p.accept("if exists")
+		name, err := p.name()
+		if err != nil {
+			return nil, err
+		}
+		cascade := p.cascade()
+		return one(passDrop, func() error {
+			if ifExists && !t.Partial && t.findColumn(name) == nil {
+				return nil
+			}
+			columns, err := t.columns([]string{name})
+			if err != nil {
+				return err
+			}
+			return c.dropColumn(t, columns[0], cascade)
+		})
+	case p.accept("alter"):
+		p.accept("column")
+		return p.alterColumn(c, t)
+	case p.accept("rename to"):
+		name, err := p.name()
+		return []action{{apply: func() error { return c.renameTable(t, QName{t.Schema, name}) }}}, err
+	case p.accept("set schema"):
+		name, err := p.name()
+		return []action{{apply: func() error { return c.renameTable(t, QName{name, t.Name}) }}}, err
+	case p.accept("rename constraint"):
+		from, to, err := p.rename()
+		return []action{{apply: func() error { return c.renameConstraint(t, from, to) }}}, err
+	case p.accept("rename"):
+		p.accept("column")
+		from, to, err := p.rename()
+		return []action{{apply: func() error { return t.renameColumn(from, to) }}}, err
+	}
+	return nil, errNotModelled
+}
+
+func (p *parser) addConstraint(c *Catalog, t *Table) ([]action, error) {
+	start := p.pos
+	def, err := p.constraint("")
+	if err != nil || !p.done() && !p.at(",") {
+		p.pos = start
+		entry := p.unreadConstraint()
+		return []action{{pass: passRest, apply: func() error {
+			c.list(t, entry)
+			return nil
+		}}}, nil
+	}
+	return []action{c.constraintAction(t, def)}, nil
+}
+
+func (c *Catalog) constraintAction(t *Table, def constraintDef) action {
+	a := action{pass: passRest, apply: func() error { return c.addConstraint(t, def) }}
+	if def.kind == Primary || def.kind == Unique {
+		a.pass = passAddKey
+	}
+	return a
+}
+
+func (p *parser) addColumn(c *Catalog, t *Table) ([]action, error) {
+	ifNotExists := p.accept("if not exists")
+	def, err := p.column()
+	if err != nil {
+		return nil, err
+	}
+	added := false
+	actions := []action{{pass: passAddColumn, apply: func() error {
+		if ifNotExists && t.findColumn(def.name) != nil {
+			return nil
+		}
+		if ifNotExists && t.Partial {
+			// The column can exist already, with another definition.
+			return errNotModelled
+		}
+		if err := c.addColumn(t, def); err != nil {
+			return err
+		}
+		added = true
+		t.findColumn(def.name).Generated = newExpr(def.generated, t)
+		return nil
+	}}}
+	for _, d := range inOrder(def.constraints) {
+		con := c.constraintAction(t, d)
+		add := con.apply
+		con.apply = func() error {
+			if !added {
+				return nil
+			}
+			return add()
+		}
+		actions = append(actions, con)
+	}
+	return actions, nil
+}
+
+func (p *parser) alterColumn(c *Catalog, t *Table) ([]action, error) {
+	name, err := p.name()
+	if err != nil {
+		return nil, err
+	}
+	change := func(pass pass, apply func(*Column) error) ([]action, error) {
+		return []action{{pass: pass, apply: func() error {
+			columns, err := t.columns([]string{name})
+			if err != nil {
+				return err
+			}
+			return apply(columns[0])
+		}}}, nil
+	}
+	// rest lists the words that are left, such as the options of an identity.
+	rest := func() []Unmodelled {
+		entry := p.entry("")
+		tokens := p.until()
+		if len(tokens) == 0 {
+			return nil
+		}
+		entry.Object = excerpt(tokens)
+		return []Unmodelled{entry}
+	}
+	switch {
+	case p.accept("type"), p.accept("set data type"):
+		typ, err := p.typ()
+		if err != nil {
+			return nil, err
+		}
+		collation := p.entry("")
+		start := p.pos
+		if p.accept("collate") {
+			if _, err := p.path(); err != nil {
+				return nil, err
+			}
+			collation.Object = excerpt(p.tokens[start:p.pos])
+		}
+		if p.accept("using") {
+			p.until()
+		}
+		return change(passType, func(col *Column) error {
+			col.Type = c.resolve(typ)
+			if collation.Object != "" {
+				c.listColumn(t, col, collation)
+			}
+			return nil
+		})
+	case p.accept("set default"):
+		value := p.until()
+		if len(value) == 0 {
+			return nil, errNotModelled
+		}
+		return change(passRest, func(col *Column) error {
+			col.setDefault(&Expr{tokens: value})
+			return nil
+		})
+	case p.accept("drop default"):
+		return change(passDrop, func(col *Column) error {
+			col.setDefault(nil)
+			return nil
+		})
+	case p.accept("set not null"):
+		return change(passRest, func(col *Column) error {
+			col.NotNull = true
+			return nil
+		})
+	case p.accept("drop not null"):
+		return change(passDrop, func(col *Column) error {
+			col.NotNull = false
+			return nil
+		})
+	case p.atAny("add generated", "set generated"):
+		p.pos++
+		identity, err := p.identity()
+		if err != nil {
+			return nil, err
+		}
+		p.accept("as identity")
+		options := rest()
+		return change(passRest, func(col *Column) error {
+			col.Identity = identity
+			c.listColumn(t, col, options...)
+			return nil
+		})
+	case p.accept("drop identity"):
+		ifExists := p.accept("if exists")
+		return change(passDrop, func(col *Column) error {
+			if col.Identity != IdentityAlways && col.Identity != IdentityByDefault {
+				return missingUnless(ifExists, "column %q of %s has no identity", name, t)
+			}
+			col.Identity = ""
+			return nil
+		})
+	case p.accept("set expression as"):
+		expression, err := p.group()
+		if err != nil {
+			return nil, err
+		}
+		return change(passRest, func(col *Column) error {
+			col.Generated = newExpr(expression, t)
+			return nil
+		})
+	case p.accept("drop expression"):
+		ifExists := p.accept("if exists")
+		return change(passDrop, func(col *Column) error {
+			if col.Generated == nil {
+				return missingUnless(ifExists, "column %q of %s is not generated", name, t)
+			}
+			col.Generated = nil
+			return nil
+		})
+	}
+	return nil, errNotModelled
+}
+
+func (p *parser) identity() (Identity, error) {
+	switch p.acceptAny("generated always", "generated by default") {
+	case "generated always":
+		return IdentityAlways, nil
+	case "generated by default":
+		return IdentityByDefault, nil
+	}
+	return "", errNotModelled
 }
