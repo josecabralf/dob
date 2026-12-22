@@ -42,7 +42,7 @@ The same migrations always give the same bytes. To check in CI that the committe
 dob && git diff --exit-code docs/schema.md
 ```
 
-It fails if somebody changed the schema and did not run `dob`.
+It fails if somebody changed the schema and did not run `dob`. Use the same version of `dob` in CI and on your machine, because another version can write the file differently.
 
 These are all the ways to call `dob`:
 
@@ -190,14 +190,20 @@ dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which 
 | Message | What to do |
 | --- | --- |
 | `open dob.yaml: no such file or directory` | Change to the directory of the config file, or pass its path with `-c`. |
+| `use either -c or directories, not both` | Remove the directories, or remove `-c`. |
+| `yaml: line ...` | Correct the YAML syntax near that line. |
+| `more than one YAML document` | Remove the `---` line, or move the second part to a config file of its own. |
 | `dob has no key ...` | Correct the name of the key in the config file. |
 | `cannot unmarshal ...` | Correct the value on that line. For example, `migrations` must be a list. |
+| `migrations has no entries`, `migrations has an empty entry` | Write at least one directory under `migrations`, and none that is empty. |
 | `... matches no directory with migration files` | Correct the entry or remove it. Each entry must match at least one directory with migrations. |
+| `... has no migration files` | Correct the directory in the arguments of `dob`. |
 | `open ...: no such file or directory` for the file in `out` | Create the directory of that file. |
 | `types: ... is not the name of a type`, `types: ... has no description` | Write the name without modifiers, such as `geometry` for `geometry(Point)`, and give it a description. |
 | `relations: ... is not a column ...` | Write both sides as `schema.table.column` or `table.column`. |
 | `types: ... is listed twice`, `relations: ... is listed twice` | Remove one of the two entries. They are two spellings of the same name. |
-| `... which no earlier migration creates`, `... does not exist`, `... already exists` | Check the order of the directories in `migrations`. Also check that no directory is missing. |
+| `... this string never closes`, and the same for a comment or a quoted name | Check that the file is SQL for PostgreSQL. |
+| Any other message with a migration file and line, such as `... does not exist` | The statement does not fit the schema that the earlier files produce. Check the order of the directories in `migrations`, and that no directory is missing. |
 | `a change of search_path is not supported ...` | `dob` cannot read this migration. If your migration tool lets you change it, remove the statement and write the schema in front of each name. |
 
 `dob` prints a warning to stderr and still writes the diagram. The exit code is 0.
