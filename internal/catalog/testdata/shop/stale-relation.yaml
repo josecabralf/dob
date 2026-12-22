@@ -1,0 +1,7 @@
+migrations:
+  - db/core
+  - db/*
+types:
+  citext: case-insensitive text, from the citext extension
+relations:
+  support.tickets.user_id: core.users.uid

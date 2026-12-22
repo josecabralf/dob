@@ -16,7 +16,8 @@ type Table struct {
 	Columns     []*Column
 	Constraints []*Constraint
 	Indexes     []*Index
-	Partition   *Partition // nil unless partitioned
+	Relations   []*Constraint // foreign keys that only the config knows
+	Partition   *Partition    // nil unless partitioned
 
 	// A partition has the columns, constraints, and indexes of its parent.
 	// Its own lists are empty.

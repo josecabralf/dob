@@ -21,6 +21,7 @@ type Config struct {
 	Migrations []string
 	Out        string            // "" for stdout
 	Types      map[string]string // descriptions by name
+	Relations  map[string]string // referenced columns by referencing column
 }
 
 // Read changes the working directory to that of the config file, because every path in the

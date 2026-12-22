@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -32,6 +33,61 @@ func (c *Catalog) DescribeTypes(types map[string]string) (warnings []string, err
 		}
 	}
 	return warnings, nil
+}
+
+// AddRelations adds the references from the config, and returns a warning for each one that it skips.
+func (c *Catalog) AddRelations(relations map[string]string) (warnings []string, err error) {
+	for _, from := range slices.Sorted(maps.Keys(relations)) {
+		to := relations[from]
+		t, col, problem, err := c.relationEnd(from)
+		if err != nil {
+			return nil, err
+		}
+		target, targetCol, targetProblem, err := c.relationEnd(to)
+		if err != nil {
+			return nil, err
+		}
+		if problem = cmp.Or(problem, targetProblem); problem != "" {
+			warnings = append(warnings, fmt.Sprintf("relations: skipped %s -> %s: %s", from, to, problem))
+			continue
+		}
+		columns, targets := []*Column{col}, []*Column{targetCol}
+		if slices.ContainsFunc(t.Relations, func(con *Constraint) bool { return slices.Equal(con.Columns, columns) }) {
+			return nil, fmt.Errorf("relations: %s is listed twice", from)
+		}
+		if slices.ContainsFunc(t.Constraints, func(con *Constraint) bool {
+			return con.Ref != nil && slices.Equal(con.Columns, columns) && slices.Equal(con.Ref.Columns, targets)
+		}) {
+			warnings = append(warnings, fmt.Sprintf("relations: skipped %s -> %s: a foreign key enforces it", from, to))
+			continue
+		}
+		ref := &ForeignRef{Table: target, Columns: targets}
+		t.Relations = append(t.Relations, &Constraint{Kind: Foreign, Columns: columns, Ref: ref})
+	}
+	return warnings, nil
+}
+
+// relationEnd finds a column that the config names, or says why the diagram has no place for it.
+func (c *Catalog) relationEnd(text string) (t *Table, col *Column, problem string, err error) {
+	path := dottedName(text)
+	last := len(path) - 1
+	if last != 1 && last != 2 {
+		return nil, nil, "", fmt.Errorf("relations: %q is not a column, write schema.table.column or table.column", text)
+	}
+	name := qualified(path[:last])
+	t = c.findTable(name)
+	if t != nil {
+		col = t.findColumn(path[last])
+	}
+	switch {
+	case col == nil && (c.isListed(name) || t != nil && t.root().Partial):
+		problem = text + ` is not in the diagram, see "Not modelled"`
+	case col == nil:
+		problem = text + " does not exist"
+	case t.Parent != nil:
+		problem = fmt.Sprintf("%s is a partition of %s, use %s.%s", t, t.root(), t.root(), lexer.QuoteName(col.Name))
+	}
+	return t, col, problem, nil
 }
 
 // dottedName splits a name from the config, which has the syntax of SQL. A reserved word needs no

@@ -175,6 +175,11 @@ func TestConfigErrors(t *testing.T) {
 		{"type name with too many parts", "migrations: [db/core]\ntypes: {a.b.c: x}\n", "dob: app/dob.yaml: types: a.b.c is not the name of a type\n"},
 		{"type without a description", "migrations: [db/core]\ntypes: {citext: }\n", "dob: app/dob.yaml: types: citext has no description\n"},
 		{"type listed twice", "migrations: [db/core]\ntypes: {citext: x, public.citext: y}\n", "dob: app/dob.yaml: types: public.citext is listed twice\n"},
+		{"relation to a table", "migrations: [db/core]\nrelations: {users.id: users}\n", `dob: app/dob.yaml: relations: "users" is not a column, write schema.table.column or table.column` + "\n"},
+		{"relation from another database", "migrations: [db/core]\nrelations: {a.b.c.d: users.id}\n", `dob: app/dob.yaml: relations: "a.b.c.d" is not a column, write schema.table.column or table.column` + "\n"},
+		{"relation from two columns", "migrations: [db/core]\nrelations: {'users.id, users.x': users.id}\n", `dob: app/dob.yaml: relations: "users.id, users.x" is not a column, write schema.table.column or table.column` + "\n"},
+		{"relation to nothing", "migrations: [db/core]\nrelations: {users.id: }\n", `dob: app/dob.yaml: relations: "" is not a column, write schema.table.column or table.column` + "\n"},
+		{"relation listed twice", "migrations: [db/core]\nrelations: {users.id: users.id, public.users.id: users.id}\n", "dob: app/dob.yaml: relations: users.id is listed twice\n"},
 		{"error in a migration", "migrations: [db/*]\n", "dob: db/billing/1.sql:2: invoices references users, which no earlier migration creates\n"},
 	}
 	for _, tt := range tests {
@@ -274,6 +279,86 @@ types:
 		"dob: warning: types: ignored users, because a migration defines it\n"
 	if code != 0 || stderr != wantWarnings {
 		t.Errorf("exit code %d, got:\n%s\nwant:\n%s", code, stderr, wantWarnings)
+	}
+}
+
+func TestShop(t *testing.T) {
+	t.Chdir("../catalog/testdata/shop")
+	want, err := os.ReadFile("expected.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout, stderr, code := runDob(t); code != 0 || stderr != "" || stdout != string(want) {
+		t.Errorf("exit code %d, stderr %q, got:\n%s\nwant:\n%s", code, stderr, stdout, want)
+	}
+
+	stdout, stderr, code := runDob(t, "-c", "wrong-order.yaml")
+	const wrongOrder = "dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which no earlier migration creates\n"
+	if code != 1 || stdout != "" || stderr != wrongOrder {
+		t.Errorf("exit code %d, stdout %q, got:\n%s\nwant:\n%s", code, stdout, stderr, wrongOrder)
+	}
+
+	stdout, stderr, code = runDob(t, "-c", "stale-relation.yaml")
+	const stale = "dob: warning: relations: skipped support.tickets.user_id -> core.users.uid: core.users.uid does not exist\n"
+	without := strings.Replace(string(want), `"core.users" ||..o{ "support.tickets" : "user_id -> id, not enforced"`+"\n", "", 1)
+	if code != 0 || stdout != without || stderr != stale {
+		t.Errorf("exit code %d, stderr %q, got:\n%s\nwant:\n%s", code, stderr, stdout, without)
+	}
+}
+
+func TestConfigRelations(t *testing.T) {
+	t.Chdir(testutil.WriteFiles(t, map[string]string{
+		"db/1.sql": `CREATE TABLE s.user (id int PRIMARY KEY, "Odd.Name" int);
+CREATE TABLE t (id int PRIMARY KEY, "User" int, required int NOT NULL, one int UNIQUE, enforced int REFERENCES s.user);
+CREATE TABLE copied (LIKE t);
+CREATE VIEW v AS SELECT 1 AS id;
+CREATE TABLE p (id int) PARTITION BY LIST (id);
+CREATE TABLE p_1 PARTITION OF p DEFAULT;`,
+		"dob.yaml": `migrations: [db]
+relations:
+  public.t."User": s.user."Odd.Name"
+  T.Required: s.user.id
+  t.one: t.id
+  t.id: s.user.id
+  s.user.id: p.id
+  t.enforced: s.user.id
+  t.gone: nope.id
+  s.user."Odd.Name": copied.id
+  copied.id: t.id
+  p.id: v.id
+  p_1.id: t.id
+`,
+	}))
+	stdout, stderr, code := runDob(t)
+	for _, want := range []string{
+		`}
+"s.user" |o--o{ "t" : "enforced -> id"
+"s.user" ||..o{ "t" : "required -> id, not enforced"
+"s.user" |o..o{ "t" : "'User' -> 'Odd.Name', not enforced"
+"s.user" ||..o| "t" : "id -> id, not enforced"
+"t" |o..o| "t" : "one -> id, not enforced"
+`,
+		`}
+"p" ||..o| "s.user" : "id -> id, not enforced"
+`,
+		"\n  integer required\n",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("got:\n%s\nwithout:\n%s", stdout, want)
+		}
+	}
+	if n := strings.Count(stdout, "not enforced"); n != 5 {
+		t.Errorf("got %d relations", n)
+	}
+	const warnings = `dob: warning: relations: skipped copied.id -> t.id: copied.id is not in the diagram, see "Not modelled"
+dob: warning: relations: skipped p.id -> v.id: v.id is not in the diagram, see "Not modelled"
+dob: warning: relations: skipped p_1.id -> t.id: p_1 is a partition of p, use p.id
+dob: warning: relations: skipped s.user."Odd.Name" -> copied.id: copied.id is not in the diagram, see "Not modelled"
+dob: warning: relations: skipped t.enforced -> s.user.id: a foreign key enforces it
+dob: warning: relations: skipped t.gone -> nope.id: t.gone does not exist
+`
+	if code != 0 || stderr != warnings {
+		t.Errorf("exit code %d, got:\n%s\nwant:\n%s", code, stderr, warnings)
 	}
 }
 

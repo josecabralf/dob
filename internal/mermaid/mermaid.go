@@ -162,8 +162,11 @@ func (d *diagram) table(c *catalog.Catalog, t *catalog.Table) {
 	d.line("}")
 	for _, con := range t.Constraints {
 		if con.Kind == catalog.Foreign {
-			d.relationship(t, con)
+			d.relationship(t, con, "--", con.Ref.Actions())
 		}
+	}
+	for _, con := range t.Relations {
+		d.relationship(t, con, "..", ", not enforced")
 	}
 }
 
@@ -214,7 +217,7 @@ func (d *diagram) partitions(c *catalog.Catalog, parent *catalog.Table, indent s
 	}
 }
 
-func (d *diagram) relationship(t *catalog.Table, con *catalog.Constraint) {
+func (d *diagram) relationship(t *catalog.Table, con *catalog.Constraint, line, facts string) {
 	one, many := "||", "o{"
 	if slices.ContainsFunc(con.Columns, func(col *catalog.Column) bool { return !col.NotNull }) {
 		one = "|o"
@@ -222,8 +225,8 @@ func (d *diagram) relationship(t *catalog.Table, con *catalog.Constraint) {
 	if t.IsUnique(con.Columns) {
 		many = "o|"
 	}
-	label := catalog.QuoteNames(con.Columns) + " -> " + catalog.QuoteNames(con.Ref.Columns) + con.Ref.Actions()
-	d.line(`"%s" %s--%s "%s" : "%s"`, entityName(con.Ref.Table), one, many, entityName(t), singleQuotes(label))
+	label := catalog.QuoteNames(con.Columns) + " -> " + catalog.QuoteNames(con.Ref.Columns) + facts
+	d.line(`"%s" %s%s%s "%s" : "%s"`, entityName(con.Ref.Table), one, line, many, entityName(t), singleQuotes(label))
 }
 
 func keyMarks(t *catalog.Table, col *catalog.Column) []string {

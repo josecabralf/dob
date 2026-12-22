@@ -213,6 +213,7 @@ func diff(dob, postgres []string) []string {
 func TestPostgres(t *testing.T) {
 	tests := []struct {
 		fixture string
+		dirs    []string // inside the fixture, or nil for the fixture itself
 		listed  []string
 		differs []string
 	}{
@@ -303,6 +304,11 @@ func TestPostgres(t *testing.T) {
 			},
 		},
 		{
+			fixture: "shop",
+			dirs:    []string{"db/core", "db/billing", "db/support"},
+			listed:  []string{"db/billing/00002_amounts.sql:10: view billing.unpaid"},
+		},
+		{
 			fixture: "names",
 			listed:  []string{"10: view clash_e_key"},
 		},
@@ -375,13 +381,21 @@ func TestPostgres(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {
-			c, dirs, err := migrations.ReadDirs([]string{filepath.Join("testdata", tt.fixture)})
+			root := filepath.Join("testdata", tt.fixture)
+			paths := []string{root}
+			if tt.dirs != nil {
+				paths = nil
+			}
+			for _, dir := range tt.dirs {
+				paths = append(paths, filepath.Join(root, dir))
+			}
+			c, dirs, err := migrations.ReadDirs(paths)
 			if err != nil {
 				t.Fatal(err)
 			}
 			var listed []string
 			for _, u := range c.Unmodelled {
-				line := strings.TrimPrefix(u.String(), filepath.Join("testdata", tt.fixture)+"/")
+				line := strings.TrimPrefix(u.String(), root+"/")
 				listed = append(listed, strings.TrimPrefix(line, "1.sql:"))
 			}
 			if !slices.Equal(listed, tt.listed) {

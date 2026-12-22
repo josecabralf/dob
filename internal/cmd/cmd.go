@@ -3,11 +3,13 @@ package cmd
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/josecabralf/dob/internal/config"
 	"github.com/josecabralf/dob/internal/mermaid"
@@ -58,11 +60,12 @@ func generate(configPath string, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return err
 	}
-	warnings, err := c.DescribeTypes(cfg.Types)
-	if err != nil {
+	typeWarnings, typesErr := c.DescribeTypes(cfg.Types)
+	relationWarnings, relationsErr := c.AddRelations(cfg.Relations)
+	if err := cmp.Or(typesErr, relationsErr); err != nil {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
-	for _, warning := range warnings {
+	for _, warning := range slices.Concat(typeWarnings, relationWarnings) {
 		fmt.Fprintln(stderr, "dob: warning:", warning)
 	}
 	var out bytes.Buffer

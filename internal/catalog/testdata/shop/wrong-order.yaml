@@ -1,0 +1,3 @@
+migrations:
+  - db/billing
+  - db/core

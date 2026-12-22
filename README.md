@@ -67,6 +67,7 @@ One config file describes one database. If your project has several databases, w
 | `migrations` | Required. A list of directories. |
 | `out` | The file to write. Its directory must exist. Without this key, `dob` prints to stdout. |
 | `types` | Descriptions of types that the migrations use but do not define. |
+| `relations` | References between columns that the database does not enforce. |
 
 ### `migrations`
 
@@ -88,6 +89,19 @@ types:
 ```
 
 The list of types in the output then has your text instead of `not defined in these migrations`. A name without a schema means the schema `public`.
+
+### `relations`
+
+Some references have no foreign key, for example between the schemas of two services. List them so that the diagram shows them:
+
+```yaml
+relations:
+  support.tickets.user_id: core.users.id
+```
+
+The first column refers to the second one. Write each column as `schema.table.column`, or as `table.column` for a table in `public`. Use the current names, not those from an old migration. The diagram shows the reference as a dashed line with the label `not enforced`.
+
+In `types` and `relations`, a name that needs double quotes in SQL also needs them here. Put single quotes around the whole name for YAML, such as `'orders."User"'`.
 
 ## Example
 
@@ -180,7 +194,9 @@ dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which 
 | `cannot unmarshal ...` | Correct the value on that line. For example, `migrations` must be a list. |
 | `... matches no directory with migration files` | Correct the entry or remove it. Each entry must match at least one directory with migrations. |
 | `open ...: no such file or directory` for the file in `out` | Create the directory of that file. |
-| `types: ...` | Correct the entry. Write the name without modifiers, such as `geometry` for `geometry(Point)`, and give it a description. |
+| `types: ... is not the name of a type`, `types: ... has no description` | Write the name without modifiers, such as `geometry` for `geometry(Point)`, and give it a description. |
+| `relations: ... is not a column ...` | Write both sides as `schema.table.column` or `table.column`. |
+| `types: ... is listed twice`, `relations: ... is listed twice` | Remove one of the two entries. They are two spellings of the same name. |
 | `... which no earlier migration creates`, `... does not exist`, `... already exists` | Check the order of the directories in `migrations`. Also check that no directory is missing. |
 | `a change of search_path is not supported ...` | `dob` cannot read this migration. If your migration tool lets you change it, remove the statement and write the schema in front of each name. |
 
@@ -189,6 +205,10 @@ dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which 
 | Warning | What to do |
 | --- | --- |
 | `types: ignored ..., because a migration defines it` | Remove the type from `types`. The output has the definition from the migration. |
+| `relations: skipped ...: ... does not exist` | Correct the entry in `relations`. A migration may have renamed or dropped the column or its table. |
+| `relations: skipped ...: ... is not in the diagram, see "Not modelled"` | Remove the entry. `dob` lists the table or view, but does not know this column. |
+| `relations: skipped ...: ... is a partition of ...` | Use the column of the partitioned table that the warning names. |
+| `relations: skipped ...: a foreign key enforces it` | Remove the entry. The diagram shows the foreign key. |
 
 ## How to read the output
 
@@ -197,16 +217,16 @@ Everything about one table is on consecutive lines, so you can search for a tabl
 - The lines that start with `%%` above a table hold the comments on the table and its columns, its checks, unique constraints of several columns, indexes, and partitions. In these lines, the text after `--` is a comment.
 - Each column line has the type, the name, and the marks `PK`, `FK`, and `UK`. `UK` means that the column is unique by itself.
 - The quoted text on a column line holds `null`, the default, the identity, or the generated expression. A column without `null` is `NOT NULL`.
-- The lines below a table are its own foreign keys. The label reads `column -> referenced column`.
+- The lines below a table are its own foreign keys. The label reads `column -> referenced column`. A dashed line, such as `||..o{`, with the label `not enforced` is a reference from `relations`.
 
-The ends of a foreign key line come from the constraints:
+The ends of the line come from the constraints on the columns that refer:
 
 | Mark | Meaning |
 | --- | --- |
-| `\|\|` | Every row has a referenced row, because the foreign key columns are `NOT NULL`. |
+| `\|\|` | Every row refers to a row, because the referring columns are `NOT NULL`. |
 | `\|o` | The reference is optional. |
 | `o{` | Several rows can refer to the same row. |
-| `o\|` | At most one row can refer to the same row, because the foreign key columns are unique. |
+| `o\|` | At most one row can refer to the same row, because the referring columns are unique. |
 
 Mermaid rejects some characters in names. `dob` replaces them with `_`, and writes `_` before a name such as `pk` or `2fa`. The quoted text then has the real name, such as `named 'Odd Name'`.
 
