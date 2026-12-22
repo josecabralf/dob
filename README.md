@@ -10,7 +10,7 @@ A diagram that is wrong without saying so is worse than no diagram. `dob` lists 
 
 ## Install
 
-You need Go 1.24 or later.
+You need Go 1.27.5 or later.
 
 ```sh
 go install github.com/josecabralf/dob/cmd/dob@latest
