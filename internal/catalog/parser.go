@@ -1,0 +1,187 @@
+package catalog
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/josecabralf/dob/internal/lexer"
+)
+
+// parser reads the tokens of one statement.
+type parser struct {
+	file   string
+	tokens []lexer.Token
+	pos    int
+}
+
+func (p *parser) done() bool {
+	return p.pos >= len(p.tokens)
+}
+
+// at tells whether the next tokens are these keywords and symbols.
+func (p *parser) at(words string) bool {
+	for i, word := range strings.Fields(words) {
+		if p.pos+i >= len(p.tokens) || !p.tokens[p.pos+i].Is(word) {
+			return false
+		}
+	}
+	return true
+}
+
+func (p *parser) atAny(phrases ...string) bool {
+	return slices.ContainsFunc(phrases, p.at)
+}
+
+// accept moves past these keywords and symbols if they come next.
+func (p *parser) accept(words string) bool {
+	if !p.at(words) {
+		return false
+	}
+	p.pos += len(strings.Fields(words))
+	return true
+}
+
+// acceptAny returns the first phrase that comes next, or "".
+func (p *parser) acceptAny(phrases ...string) string {
+	for _, phrase := range phrases {
+		if p.accept(phrase) {
+			return phrase
+		}
+	}
+	return ""
+}
+
+func (p *parser) expect(words string) error {
+	if !p.accept(words) {
+		return errNotModelled
+	}
+	return nil
+}
+
+func (p *parser) name() (string, error) {
+	if p.done() || !p.tokens[p.pos].IsName() {
+		return "", errNotModelled
+	}
+	p.pos++
+	return p.tokens[p.pos-1].Text, nil
+}
+
+// path reads a name with any number of qualifiers.
+func (p *parser) path() ([]string, error) {
+	first, err := p.name()
+	if err != nil {
+		return nil, err
+	}
+	path := []string{first}
+	for p.accept(".") {
+		// After a dot, a reserved word is a name too.
+		if p.done() || p.tokens[p.pos].Kind != lexer.Word && p.tokens[p.pos].Kind != lexer.Quoted {
+			return nil, errNotModelled
+		}
+		path = append(path, p.tokens[p.pos].Text)
+		p.pos++
+	}
+	return path, nil
+}
+
+func (p *parser) qname() (QName, error) {
+	path, err := p.path()
+	if err != nil {
+		return QName{}, err
+	}
+	if len(path) == 1 {
+		return QName{"public", path[0]}, nil
+	}
+	return QName{path[len(path)-2], path[len(path)-1]}, nil
+}
+
+// names reads a list of names in parentheses.
+func (p *parser) names() ([]string, error) {
+	if err := p.expect("("); err != nil {
+		return nil, err
+	}
+	var names []string
+	for {
+		name, err := p.name()
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+		if p.accept(")") {
+			return names, nil
+		}
+		if err := p.expect(","); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// until moves to the next comma, closing bracket, or stop word outside brackets and CASE ... END.
+// It returns the tokens before it. A stop word does not count as the first token.
+func (p *parser) until(stops ...string) []lexer.Token {
+	start := p.pos
+	depth := 0
+	for ; !p.done(); p.pos++ {
+		t := p.tokens[p.pos]
+		switch {
+		case depth == 0 && (t.Is(",") || p.pos > start && p.atAny(stops...)):
+			return p.tokens[start:p.pos]
+		case t.Is("("), t.Is("["), t.Is("case"):
+			depth++
+		case t.Is(")"), t.Is("]"), t.Is("end"):
+			if depth == 0 {
+				return p.tokens[start:p.pos]
+			}
+			depth--
+		}
+	}
+	return p.tokens[start:]
+}
+
+// group reads (...) and returns the tokens inside.
+func (p *parser) group() ([]lexer.Token, error) {
+	start := p.pos + 1
+	if err := p.expect("("); err != nil {
+		return nil, err
+	}
+	for p.until(); p.accept(","); p.until() {
+	}
+	if err := p.expect(")"); err != nil {
+		return nil, err
+	}
+	return p.tokens[start : p.pos-1], nil
+}
+
+// entry lists something that starts at the next token.
+func (p *parser) entry(object string) Unmodelled {
+	u := Unmodelled{Object: object, File: p.file}
+	if !p.done() {
+		u.Line = p.tokens[p.pos].Line
+	}
+	return u
+}
+
+// owner reads the table name after the given word.
+func (p *parser) owner(word string) (QName, error) {
+	for !p.done() && !p.at(word) {
+		p.pos++
+	}
+	if err := p.expect(word); err != nil {
+		return QName{}, err
+	}
+	return p.qname()
+}
+
+// storage moves past WITH (...) or one of the words and the name after it. They only say how data is stored.
+func (p *parser) storage(words ...string) bool {
+	if p.at("with (") {
+		p.accept("with")
+		_, err := p.group()
+		return err == nil
+	}
+	if p.acceptAny(words...) == "" {
+		return false
+	}
+	p.pos++
+	return true
+}

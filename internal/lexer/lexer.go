@@ -306,3 +306,13 @@ func Clip(s string, n int) string {
 	}
 	return s[:n]
 }
+
+// Is tells whether the token is this keyword or symbol.
+func (t Token) Is(text string) bool {
+	return t.Text == text && (t.Kind == Word || t.Kind == Symbol)
+}
+
+// IsName tells whether the token can name a column or a table.
+func (t Token) IsName() bool {
+	return t.Kind == Quoted || t.Kind == Word && !reserved[t.Text]
+}
