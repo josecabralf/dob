@@ -23,7 +23,8 @@ func newExpr(tokens []lexer.Token, t *Table) *Expr {
 // They start or continue the name of a type, a collation, or an output column.
 var notBeforeColumn = lexer.WordSet(":: as at bit char character collate double national time with without")
 
-// bind finds the names of t's columns among the tokens from:to.
+// bind finds the names of t's columns among the tokens from:to. It drops the table name in front of
+// a column, as Postgres does.
 func (e *Expr) bind(t *Table, from, to int) {
 	at := func(i int) lexer.Token {
 		if i < 0 || i >= len(e.tokens) {
@@ -44,8 +45,22 @@ func (e *Expr) bind(t *Table, from, to int) {
 		case next.Is("from") && at(i-2).Is("extract"):
 		default:
 			e.refs[i] = col
+			if prev.Is(".") {
+				e.dropQualifier(t, i)
+			}
 		}
 	}
+}
+
+// dropQualifier empties the tokens of the table name before the column at i.
+func (e *Expr) dropQualifier(t *Table, i int) {
+	start := i - 2
+	if start >= 2 && e.tokens[start-1].Is(".") && e.tokens[start-2].Text == t.Schema {
+		start -= 2
+	}
+	e.tokens = slices.Clone(e.tokens)
+	e.tokens[i].Spaced = e.tokens[start].Spaced
+	clear(e.tokens[start:i])
 }
 
 // columns returns the columns that the expression uses, in order of first use.
@@ -61,10 +76,15 @@ func (e *Expr) columns() []*Column {
 
 func (e *Expr) String() string {
 	var b strings.Builder
+	var prev lexer.Token
 	for i, t := range e.tokens {
-		if i > 0 && t.Spaced && !e.tokens[i-1].Is("(") && !t.Is(")") {
+		if t.Raw == "" {
+			continue
+		}
+		if b.Len() > 0 && t.Spaced && !prev.Is("(") && !t.Is(")") {
 			b.WriteByte(' ')
 		}
+		prev = t
 		if col := e.refs[i]; col != nil {
 			b.WriteString(lexer.QuoteName(col.Name))
 		} else {

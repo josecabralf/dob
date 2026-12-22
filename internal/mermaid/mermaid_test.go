@@ -121,6 +121,19 @@ func TestRenderTables(t *testing.T) {
 `,
 		},
 		{
+			"expressions leave out the table name",
+			`CREATE TABLE s.t (a int CHECK (t.a > 0), b int, CHECK (s.t.a < t.b AND x.a > 1));
+			CREATE INDEX ON s.t ((t.a + b)) WHERE  s.t.b > 0;`,
+			`%%   check (a > 0)
+%%   check (a < b AND x.a > 1)
+%%   index ((a + b)) where b > 0
+"s.t" {
+  integer a "null"
+  integer b "null"
+}
+`,
+		},
+		{
 			"partitions",
 			`CREATE TABLE s.t (at date) PARTITION BY RANGE (at);
 			CREATE TABLE s.t_1 PARTITION OF s.t FOR VALUES FROM ('2020-01-01') TO ('2021-01-01') PARTITION BY HASH (at);
