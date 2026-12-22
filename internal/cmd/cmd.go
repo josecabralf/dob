@@ -38,7 +38,7 @@ func Do(args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return 1
 	}
-	if err := generate(*configPath, flags.Args(), stdout); err != nil {
+	if err := generate(*configPath, flags.Args(), stdout, stderr); err != nil {
 		fmt.Fprintln(stderr, "dob:", err)
 		return 1
 	}
@@ -46,7 +46,7 @@ func Do(args []string, stdout, stderr io.Writer) int {
 }
 
 // generate renders the whole diagram before it writes, so an error leaves the previous file as it was.
-func generate(configPath string, args []string, stdout io.Writer) error {
+func generate(configPath string, args []string, stdout, stderr io.Writer) error {
 	cfg := config.Config{Migrations: args}
 	if len(args) == 0 {
 		var err error
@@ -57,6 +57,13 @@ func generate(configPath string, args []string, stdout io.Writer) error {
 	c, dirs, err := migrations.ReadDirs(cfg.Migrations)
 	if err != nil {
 		return err
+	}
+	warnings, err := c.DescribeTypes(cfg.Types)
+	if err != nil {
+		return fmt.Errorf("%s: %w", configPath, err)
+	}
+	for _, warning := range warnings {
+		fmt.Fprintln(stderr, "dob: warning:", warning)
 	}
 	var out bytes.Buffer
 	if err := mermaid.Render(&out, c, dirs); err != nil {

@@ -171,6 +171,10 @@ func TestConfigErrors(t *testing.T) {
 		{"no migrations", "migrations: [db/doc*]\n", "dob: app/dob.yaml: migrations: db/doc* matches no directory with migration files\n"},
 		{"broken glob", "migrations: ['db/[a']\n", "dob: app/dob.yaml: migrations: db/[a: syntax error in pattern\n"},
 		{"recursive glob", "migrations: ['**/core']\n", "dob: app/dob.yaml: migrations: **/core: ** is not supported, use one * for each directory level\n"},
+		{"type name with a modifier", "migrations: [db/core]\ntypes: {'geometry(Point)': x}\n", "dob: app/dob.yaml: types: geometry(Point) is not the name of a type\n"},
+		{"type name with too many parts", "migrations: [db/core]\ntypes: {a.b.c: x}\n", "dob: app/dob.yaml: types: a.b.c is not the name of a type\n"},
+		{"type without a description", "migrations: [db/core]\ntypes: {citext: }\n", "dob: app/dob.yaml: types: citext has no description\n"},
+		{"type listed twice", "migrations: [db/core]\ntypes: {citext: x, public.citext: y}\n", "dob: app/dob.yaml: types: public.citext is listed twice\n"},
 		{"error in a migration", "migrations: [db/*]\n", "dob: db/billing/1.sql:2: invoices references users, which no earlier migration creates\n"},
 	}
 	for _, tt := range tests {
@@ -233,6 +237,43 @@ func TestOut(t *testing.T) {
 	stdout, stderr, code = runDob(t, "-c", "app/nowhere.yaml")
 	if want := "dob: open missing/schema.md: no such file or directory\n"; code != 1 || stdout != "" || stderr != want {
 		t.Errorf("exit code %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+	}
+}
+
+func TestConfigTypes(t *testing.T) {
+	t.Chdir(testutil.WriteFiles(t, map[string]string{
+		"db/1.sql": `CREATE TYPE mood AS ENUM ('ok');
+CREATE TYPE span AS RANGE (subtype = int4);
+CREATE TABLE users (a citext, b ext.geometry(Point), c mood, d span, e other, f "Odd.Name");`,
+		"dob.yaml": `migrations: [db]
+types:
+  public.CITEXT: case-insensitive text
+  ext.geometry: |
+    a shape,
+    from PostGIS
+  '"Odd.Name"': odd
+  span: a range of integers
+  public.mood: from an extension
+  users: a table
+`,
+	}))
+	stdout, stderr, code := runDob(t)
+	const wantTypes = `%% Types:
+%%   enum mood: ok
+%%   type Odd.Name: odd
+%%   type citext: case-insensitive text
+%%   type ext.geometry: a shape, from PostGIS
+%%   type other: not defined in these migrations
+%%   type span: a range of integers
+
+`
+	if !strings.Contains(stdout, wantTypes) {
+		t.Errorf("got:\n%s\nwant:\n%s", stdout, wantTypes)
+	}
+	const wantWarnings = "dob: warning: types: ignored public.mood, because a migration defines it\n" +
+		"dob: warning: types: ignored users, because a migration defines it\n"
+	if code != 0 || stderr != wantWarnings {
+		t.Errorf("exit code %d, got:\n%s\nwant:\n%s", code, stderr, wantWarnings)
 	}
 }
 

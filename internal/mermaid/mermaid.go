@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,15 +79,16 @@ func (d *diagram) header(c *catalog.Catalog, dirs []migrations.Dir) {
 	for _, u := range c.Unmodelled {
 		d.line("%%%%   %s", u)
 	}
-	undefined := sortedByName(c.UndefinedTypes())
-	if len(c.Types)+len(undefined) > 0 {
+	others := slices.AppendSeq(c.UndefinedTypes(), maps.Keys(c.Described))
+	slices.Sort(others)
+	if len(c.Types)+len(others) > 0 {
 		d.line("%%%% Types:")
 	}
 	for _, t := range sortedByName(c.Types) {
 		d.line("%%%%   %s %s: %s%s", t.Kind, t, typeDefinition(t), note(typeComment(t)))
 	}
-	for _, name := range undefined {
-		d.line("%%%%   type %s: not defined in these migrations", name)
+	for _, name := range others {
+		d.line("%%%%   type %s: %s", name, cmp.Or(c.Described[name], "not defined in these migrations"))
 	}
 }
 

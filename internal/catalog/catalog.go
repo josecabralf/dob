@@ -15,6 +15,7 @@ import (
 type Catalog struct {
 	Tables     []*Table
 	Types      []*Type
+	Described  map[string]string // what the config says about types, by printed name
 	Unmodelled []Unmodelled
 }
 
@@ -347,13 +348,15 @@ func qualified(path []string) QName {
 	return QName{path[len(path)-2], path[len(path)-1]}
 }
 
-// UndefinedTypes returns the types that columns use but nothing in the migrations explains.
-func (c *Catalog) UndefinedTypes() []QName {
-	var names []QName
+// UndefinedTypes returns the types that columns use but nothing explains.
+func (c *Catalog) UndefinedTypes() []string {
+	var names []string
 	add := func(ref TypeRef) {
-		known := ref.Type != nil || ref.Name.Schema == "pg_catalog" || c.isListed(ref.Name) || c.findTable(ref.Name) != nil
-		if !known && !slices.Contains(names, ref.Name) {
-			names = append(names, ref.Name)
+		name := ref.Name.String()
+		known := ref.Type != nil || ref.Name.Schema == "pg_catalog" || c.Described[name] != "" ||
+			c.isListed(ref.Name) || c.findTable(ref.Name) != nil
+		if !known && !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
 	for _, t := range c.Tables {

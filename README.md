@@ -66,6 +66,7 @@ One config file describes one database. If your project has several databases, w
 | --- | --- |
 | `migrations` | Required. A list of directories. |
 | `out` | The file to write. Its directory must exist. Without this key, `dob` prints to stdout. |
+| `types` | Descriptions of types that the migrations use but do not define. |
 
 ### `migrations`
 
@@ -75,6 +76,18 @@ One config file describes one database. If your project has several databases, w
 - `dob` applies a directory once, at its first position. With `db/core` before `db/*`, the core schema comes first, and a new directory in `db` needs no change in the config.
 - A glob skips files and directories without migrations.
 - Put an entry that starts with `*` in quotes, because YAML gives that character another meaning.
+
+### `types`
+
+`dob` finds enums, domains, and composite types in the migrations. For other types, such as those from an extension, you can write a description:
+
+```yaml
+types:
+  citext: case-insensitive text, from the citext extension
+  gis.geometry: a shape, from PostGIS
+```
+
+The list of types in the output then has your text instead of `not defined in these migrations`. A name without a schema means the schema `public`.
 
 ## Example
 
@@ -152,9 +165,9 @@ erDiagram
 ```
 ````
 
-## Errors
+## Errors and warnings
 
-An error stops `dob`. An error in a migration names the file and line:
+An error stops `dob`, and the exit code is 1. An error in a migration names the file and line:
 
 ```
 dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which no earlier migration creates
@@ -167,8 +180,15 @@ dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which 
 | `cannot unmarshal ...` | Correct the value on that line. For example, `migrations` must be a list. |
 | `... matches no directory with migration files` | Correct the entry or remove it. Each entry must match at least one directory with migrations. |
 | `open ...: no such file or directory` for the file in `out` | Create the directory of that file. |
+| `types: ...` | Correct the entry. Write the name without modifiers, such as `geometry` for `geometry(Point)`, and give it a description. |
 | `... which no earlier migration creates`, `... does not exist`, `... already exists` | Check the order of the directories in `migrations`. Also check that no directory is missing. |
 | `a change of search_path is not supported ...` | `dob` cannot read this migration. If your migration tool lets you change it, remove the statement and write the schema in front of each name. |
+
+`dob` prints a warning to stderr and still writes the diagram. The exit code is 0.
+
+| Warning | What to do |
+| --- | --- |
+| `types: ignored ..., because a migration defines it` | Remove the type from `types`. The output has the definition from the migration. |
 
 ## How to read the output
 
@@ -211,6 +231,6 @@ A heading above a group of columns becomes the comment of the first column, unle
 - **Tables known in part.** `CREATE TABLE ... AS`, `LIKE`, and `INHERITS` can add columns that `dob` does not know. A detached partition can have keys, checks, and indexes that `dob` does not know. Such a table is marked `incomplete`. `dob` lists every later statement on a column that it does not know.
 - **Go migrations.** They have no line number.
 
-A type that no migration defines, such as one from an extension, appears as `not defined in these migrations`.
+A type that neither a migration nor `types` explains appears as `not defined in these migrations`.
 
 Names without a schema belong to `public`, and the output omits `public.`.
