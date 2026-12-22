@@ -104,6 +104,16 @@ func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 	case p.accept("set schema"):
 		name, err := p.name()
 		return []action{{apply: func() error { return c.renameTable(t, QName{name, t.Name}) }}}, err
+	case p.accept("validate constraint"):
+		name, err := p.name()
+		return []action{{pass: passRest, apply: func() error {
+			con, err := c.constraint(t, name)
+			if err != nil {
+				return err
+			}
+			c.validate(con)
+			return nil
+		}}}, err
 	case p.accept("rename constraint"):
 		from, to, err := p.rename()
 		return []action{{apply: func() error { return c.renameConstraint(t, from, to) }}}, err

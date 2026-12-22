@@ -294,6 +294,36 @@ ALTER TABLE t RENAME owner TO c;`,
 			},
 		},
 		{
+			"VALIDATE CONSTRAINT removes only the entry that it makes outdated",
+			`CREATE TABLE t (a int);
+ALTER TABLE t ADD CONSTRAINT c CHECK (a > 0) NO INHERIT NOT VALID, ADD CONSTRAINT d CHECK (a > 1) NOT VALID;
+ALTER TABLE t VALIDATE CONSTRAINT c;
+CREATE DOMAIN n AS int;
+ALTER DOMAIN n ADD CONSTRAINT c CHECK (VALUE > 0) NOT VALID; ALTER DOMAIN n ADD CONSTRAINT d CHECK (VALUE > 1) NOT VALID;
+ALTER DOMAIN n VALIDATE CONSTRAINT c;`,
+			[]string{
+				"check|public.t|c|a|", "check|public.t|d|a|", "column|public.t|1|a|integer||", "domain|public.n|integer|||c,d",
+				"1.sql:2: table t: constraint c no inherit",
+				"1.sql:2: table t: constraint d not valid",
+				"1.sql:5: domain n: constraint d not valid",
+			},
+		},
+		{
+			"VALIDATE CONSTRAINT is listed if dob could not read the constraint",
+			`CREATE TABLE t (a int);
+CREATE TABLE u (LIKE t);
+ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u (a) NOT VALID;
+ALTER TABLE t VALIDATE CONSTRAINT c;
+ALTER TABLE u VALIDATE CONSTRAINT c;`,
+			[]string{
+				"column|public.t|1|a|integer||",
+				"1.sql:2: table u: LIKE t",
+				"1.sql:3: table t: CONSTRAINT c FOREIGN KEY (a) REFERENCES u (a) NOT VALID",
+				"1.sql:4: table t: VALIDATE CONSTRAINT c",
+				"1.sql:5: table u: VALIDATE CONSTRAINT c",
+			},
+		},
+		{
 			"pg_dump clears search_path",
 			"SELECT pg_catalog.set_config('search_path', '', false);",
 			nil,
@@ -329,6 +359,7 @@ func TestFoldErrors(t *testing.T) {
 		{"CREATE TABLE t (a int, b int);\nALTER TABLE t RENAME a TO b", `1.sql:2: column "b" already exists in t`},
 		{"CREATE TABLE t (a int);\nALTER TABLE t DROP CONSTRAINT nope", `1.sql:2: constraint "nope" does not exist on t`},
 		{"CREATE TABLE t (a int);\nALTER TABLE t RENAME CONSTRAINT nope TO b", `1.sql:2: constraint "nope" does not exist on t`},
+		{"CREATE TABLE t (a int);\nALTER TABLE t VALIDATE CONSTRAINT nope", `1.sql:2: constraint "nope" does not exist on t`},
 		{"CREATE TABLE t (a int);\nALTER TABLE t ADD UNIQUE USING INDEX nope", "1.sql:2: index nope does not exist on t"},
 		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER a DROP IDENTITY", `1.sql:2: column "a" of t has no identity`},
 		{"CREATE TABLE t (a int);\nALTER TABLE t ALTER a DROP EXPRESSION", `1.sql:2: column "a" of t is not generated`},
@@ -347,6 +378,7 @@ func TestFoldErrors(t *testing.T) {
 		{"CREATE TYPE f AS (a int);\nALTER TYPE f DROP ATTRIBUTE b", `1.sql:2: attribute "b" does not exist in f`},
 		{"CREATE TYPE f AS (a int);\nALTER TYPE f ADD ATTRIBUTE a text", `1.sql:2: attribute "a" already exists in f`},
 		{"CREATE DOMAIN d AS int;\nALTER DOMAIN d DROP CONSTRAINT nope", `1.sql:2: constraint "nope" does not exist on d`},
+		{"CREATE DOMAIN d AS int;\nALTER DOMAIN d VALIDATE CONSTRAINT nope", `1.sql:2: constraint "nope" does not exist on d`},
 		{"DROP TABLE t", "1.sql:1: table t does not exist"},
 		{"DROP INDEX i", "1.sql:1: index i does not exist"},
 		{"CREATE TYPE e AS ENUM (); CREATE TABLE t (a e[]);\nDROP TYPE e", `1.sql:2: type e is still used by the column "a" of t`},

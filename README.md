@@ -143,7 +143,7 @@ A heading above a group of columns becomes the comment of the first column, unle
 `dob` applies `CREATE` statements for tables, partitions, indexes, enums, domains, and composite types. It applies `ALTER` and `DROP` for the same objects and for schemas. It ignores statements that cannot change a table, such as `INSERT`, `GRANT`, and `ALTER ... OWNER TO`. It lists everything else under "Not modelled" with the file and line:
 
 - **Statements.** Examples are views, functions, triggers, and `DO` blocks. The diagram does not include their effect, so read them in the source. When a migration drops a view, function, or trigger, its entry goes away.
-- **Clauses and actions.** Examples are `DEFERRABLE`, `NOT VALID`, `COLLATE`, and `ENABLE ROW LEVEL SECURITY`. The rest of the statement is in the diagram.
+- **Clauses and actions.** Examples are `DEFERRABLE`, `NOT VALID`, `COLLATE`, and `ENABLE ROW LEVEL SECURITY`. The rest of the statement is in the diagram. When a migration runs `VALIDATE CONSTRAINT`, the entry for `NOT VALID` goes away.
 - **Renames.** `dob` puts the current names of columns in expressions. If an expression can have the old name of a type, a schema, or an enum value, `dob` lists the statement that changed the name.
 - **`CASCADE`.** `dob` drops the foreign keys, columns, and domains that Postgres drops. If a listed object or an expression can depend on what is dropped, `dob` lists the `DROP` statement too.
 - **Tables known in part.** `CREATE TABLE ... AS`, `LIKE`, and `INHERITS` can add columns that `dob` does not know. A detached partition can have keys, checks, and indexes that `dob` does not know. Such a table is marked `incomplete`. `dob` lists every later statement on a column that it does not know.

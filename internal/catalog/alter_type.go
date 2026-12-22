@@ -195,6 +195,16 @@ func (p *parser) domainAction(c *Catalog, t *Type) ([]action, error) {
 			c.unlist(func(u Unmodelled) bool { return u.Constraint == con })
 			return nil
 		})
+	case p.accept("validate constraint"):
+		name, err := p.name()
+		return []action{{apply: func() error {
+			con, err := c.domainCheck(t, name)
+			if err != nil {
+				return err
+			}
+			c.validate(con)
+			return nil
+		}}}, err
 	case p.accept("rename constraint"):
 		from, to, err := p.rename()
 		return []action{{apply: func() error {

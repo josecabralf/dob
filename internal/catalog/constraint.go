@@ -229,11 +229,17 @@ func (c *Catalog) constraint(t *Table, name string) (*Constraint, error) {
 			return con, nil
 		}
 	}
-	unnamed := func(u Unmodelled) bool { return u.Table == t && u.Kind == "constraint" && u.Name.Name == "" }
-	if t.Partial || slices.ContainsFunc(c.Unmodelled, unnamed) {
+	listed := func(u Unmodelled) bool {
+		return u.Table == t && u.Kind == "constraint" && (u.Name.Name == name || u.Name.Name == "")
+	}
+	if t.Partial || slices.ContainsFunc(c.Unmodelled, listed) {
 		return nil, errNotModelled
 	}
 	return nil, fmt.Errorf("constraint %q does not exist on %s", name, t)
+}
+
+func (c *Catalog) validate(con *Constraint) {
+	c.unlist(func(u Unmodelled) bool { return u.Constraint == con && u.Object == "not valid" })
 }
 
 func (c *Catalog) removeConstraint(t *Table, con *Constraint, cascade bool) error {

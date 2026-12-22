@@ -293,9 +293,6 @@ func TestPostgres(t *testing.T) {
 			fixture: "alter_other",
 			listed: []string{
 				`28: composite mood: ADD ATTRIBUTE c text COLLATE "C"`,
-				"36: domain renamed.above: constraint is_odd not valid",
-				"37: domain renamed.above: VALIDATE CONSTRAINT odd",
-				"40: domain renamed.above: DROP CONSTRAINT IF EXISTS nope",
 				"52: view renamed.v",
 				"57: view v",
 				"60: materialized view mv2",
