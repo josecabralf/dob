@@ -19,6 +19,7 @@ import (
 // Config is the content of dob.yaml.
 type Config struct {
 	Migrations []string
+	Out        string // "" for stdout
 }
 
 // Read changes the working directory to that of the config file, because every path in the

@@ -24,13 +24,25 @@ Create a file `dob.yaml` in your project. List the migration directories in the 
 migrations:
   - db/core
   - db/*
+out: docs/schema.md
 ```
 
-Run `dob` in the directory of that file. It prints a Markdown file to stdout:
+Run `dob` in the directory of that file. It writes the diagram to `docs/schema.md`. Commit this file.
+
+Coding agents do not find the file by themselves, so name it in the instructions that they read, such as `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+`docs/schema.md` is the current database schema. Read it instead of the migrations.
+After you add or change a migration, run `dob`.
+```
+
+The same migrations always give the same bytes. To check in CI that the committed file is current, install `dob` there and run this command:
 
 ```sh
-dob > schema.md
+dob && git diff --exit-code docs/schema.md
 ```
+
+It fails if somebody changed the schema and did not run `dob`.
 
 These are all the ways to call `dob`:
 
@@ -42,7 +54,7 @@ These are all the ways to call `dob`:
 
 In each directory, `dob` reads the `*.sql` files in the order of their leading version numbers. It does not read subdirectories. It skips the rollback part of a migration for goose, sql-migrate, dbmate, tern, and golang-migrate, and it finds out by itself which format a file has.
 
-The exit code is 0 if `dob` wrote the diagram, and 1 if there was an error.
+The exit code is 0 if `dob` wrote the diagram. It is 1 if there was an error, and the file from the previous run then stays as it was.
 
 ## Configuration
 
@@ -53,6 +65,7 @@ One config file describes one database. If your project has several databases, w
 | Key | Value |
 | --- | --- |
 | `migrations` | Required. A list of directories. |
+| `out` | The file to write. Its directory must exist. Without this key, `dob` prints to stdout. |
 
 ### `migrations`
 
@@ -153,6 +166,7 @@ dob: db/billing/00001_init.sql:5: billing.invoices references core.users, which 
 | `dob has no key ...` | Correct the name of the key in the config file. |
 | `cannot unmarshal ...` | Correct the value on that line. For example, `migrations` must be a list. |
 | `... matches no directory with migration files` | Correct the entry or remove it. Each entry must match at least one directory with migrations. |
+| `open ...: no such file or directory` for the file in `out` | Create the directory of that file. |
 | `... which no earlier migration creates`, `... does not exist`, `... already exists` | Check the order of the directories in `migrations`. Also check that no directory is missing. |
 | `a change of search_path is not supported ...` | `dob` cannot read this migration. If your migration tool lets you change it, remove the statement and write the schema in front of each name. |
 

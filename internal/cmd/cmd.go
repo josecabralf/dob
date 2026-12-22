@@ -2,10 +2,12 @@
 package cmd
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/josecabralf/dob/internal/config"
 	"github.com/josecabralf/dob/internal/mermaid"
@@ -36,22 +38,33 @@ func Do(args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return 1
 	}
-	cfg := config.Config{Migrations: flags.Args()}
-	var err error
-	if flags.NArg() == 0 {
-		cfg, err = config.Read(*configPath)
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "dob:", err)
-		return 1
-	}
-	c, dirs, err := migrations.ReadDirs(cfg.Migrations)
-	if err == nil {
-		err = mermaid.Render(stdout, c, dirs)
-	}
-	if err != nil {
+	if err := generate(*configPath, flags.Args(), stdout); err != nil {
 		fmt.Fprintln(stderr, "dob:", err)
 		return 1
 	}
 	return 0
+}
+
+// generate renders the whole diagram before it writes, so an error leaves the previous file as it was.
+func generate(configPath string, args []string, stdout io.Writer) error {
+	cfg := config.Config{Migrations: args}
+	if len(args) == 0 {
+		var err error
+		if cfg, err = config.Read(configPath); err != nil {
+			return err
+		}
+	}
+	c, dirs, err := migrations.ReadDirs(cfg.Migrations)
+	if err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	if err := mermaid.Render(&out, c, dirs); err != nil {
+		return err
+	}
+	if cfg.Out != "" {
+		return os.WriteFile(cfg.Out, out.Bytes(), 0o644)
+	}
+	_, err = stdout.Write(out.Bytes())
+	return err
 }

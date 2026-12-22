@@ -190,6 +190,52 @@ func TestConfigErrors(t *testing.T) {
 	}
 }
 
+func TestOut(t *testing.T) {
+	const old = "the previous diagram"
+	t.Chdir(testutil.WriteFiles(t, map[string]string{
+		"app/dob.yaml":       "migrations: [db]\nout: docs/schema.md\n",
+		"app/broken.yaml":    "migrations: [db, broken]\nout: docs/schema.md\n",
+		"app/nowhere.yaml":   "migrations: [db]\nout: missing/schema.md\n",
+		"app/db/1.sql":       "CREATE TABLE t (id int);",
+		"app/broken/1.sql":   "DROP TABLE nope;",
+		"app/docs/schema.md": old + strings.Repeat("\n", 1000),
+	}))
+	written := func() string {
+		t.Helper()
+		content, err := os.ReadFile("app/docs/schema.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+
+	stdout, stderr, code := runDob(t, "-c", "app/broken.yaml")
+	if want := "dob: broken/1.sql:1: table nope does not exist\n"; code != 1 || stdout != "" || stderr != want {
+		t.Errorf("exit code %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+	}
+	if !strings.HasPrefix(written(), old) {
+		t.Errorf("an error changed the file to:\n%s", written())
+	}
+
+	t.Chdir("app")
+	printed, _, _ := runDob(t, "db")
+	t.Chdir("..")
+	for range 2 {
+		stdout, stderr, code = runDob(t, "-c", "app/dob.yaml")
+		if code != 0 || stdout != "" || stderr != "" {
+			t.Errorf("exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+		if written() != printed || printed == "" {
+			t.Errorf("got:\n%s\nwant:\n%s", written(), printed)
+		}
+	}
+
+	stdout, stderr, code = runDob(t, "-c", "app/nowhere.yaml")
+	if want := "dob: open missing/schema.md: no such file or directory\n"; code != 1 || stdout != "" || stderr != want {
+		t.Errorf("exit code %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+	}
+}
+
 // A link gives a directory a second name.
 func TestConfigLinkedDirectory(t *testing.T) {
 	t.Chdir(testutil.WriteFiles(t, map[string]string{
