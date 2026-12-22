@@ -261,3 +261,7 @@ A heading above a group of columns becomes the comment of the first column, unle
 A type that neither a migration nor `types` explains appears as `not defined in these migrations`.
 
 Names without a schema belong to `public`, and the output omits `public.`.
+
+## License
+
+[MIT](LICENSE)
