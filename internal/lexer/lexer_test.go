@@ -24,6 +24,7 @@ func TestLexText(t *testing.T) {
 		{"parameter is not a dollar quote", `$1 + $2`, `$ 1 + $ 2`},
 		{"nested block comment", `a /* x /* ; */ ' */ b`, `a b`},
 		{"comment right after an operator", "a >--x\n b", `a > b`},
+		{"carriage return ends a comment", "a -- x\r b", `a b`},
 		{"cast", `a::int[1:2]`, `a :: int [ 1 : 2 ]`},
 		{"number", `.5 1.25 a.b`, `.5 1.25 a . b`},
 		{"cut to 63 bytes", strings.Repeat("a", 70), strings.Repeat("a", 63)},

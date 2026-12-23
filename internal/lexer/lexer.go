@@ -108,7 +108,7 @@ func (l *lexer) next() error {
 	line := l.line
 	switch {
 	case strings.HasPrefix(rest, "--"):
-		end := strings.IndexByte(rest, '\n')
+		end := strings.IndexAny(rest, "\r\n")
 		if end < 0 {
 			end = len(rest)
 		}
