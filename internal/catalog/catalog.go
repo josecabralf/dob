@@ -199,9 +199,13 @@ func (c *Catalog) drop(names []QName, cascade bool) error {
 		return u.Table != nil && isGone(u.Table.QName) || u.Type != nil && isGone(u.Type.QName) || isGone(u.ListedOwner) ||
 			slices.ContainsFunc(names, u.isRelation)
 	})
+	// Postgres gives a foreign key a copy for each partition of its table, and drops both together.
+	c.removeForeignKeys(func(ref *ForeignRef) bool {
+		return isGone(ref.Table.QName) ||
+			slices.ContainsFunc(c.Tables, func(t *Table) bool { return isGone(t.QName) && t.isInside(ref.Table) })
+	})
 	c.Tables = slices.DeleteFunc(c.Tables, func(t *Table) bool { return isGone(t.QName) })
 	c.Types = slices.DeleteFunc(c.Types, func(t *Type) bool { return isGone(t.QName) })
-	c.removeForeignKeys(func(ref *ForeignRef) bool { return isGone(ref.Table.QName) })
 
 	var errs []error
 	for _, t := range c.Tables {
