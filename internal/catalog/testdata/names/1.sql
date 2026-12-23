@@ -55,5 +55,10 @@ CREATE TABLE checks (
 );
 
 CREATE SCHEMA o;
+CREATE TABLE o.two_checks (a int, b int);
+ALTER TABLE o.two_checks ADD CHECK (a > b), ADD c int CHECK (c > a);
+CREATE TABLE o.own_index (a int NOT NULL, b int NOT NULL);
+CREATE UNIQUE INDEX own_index_pkey ON o.own_index (b);
+ALTER TABLE o.own_index ADD PRIMARY KEY (a), ADD CONSTRAINT x UNIQUE USING INDEX own_index_pkey;
 CREATE TABLE o.whole_row (a int, whole_row int);
 ALTER TABLE o.whole_row DROP COLUMN whole_row, ADD b int CHECK (num_nonnulls(whole_row, a) > 0);

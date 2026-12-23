@@ -148,8 +148,16 @@ func (p *parser) addConstraint(c *Catalog, t *Table, start int) ([]action, error
 
 func (c *Catalog) constraintAction(t *Table, def constraintDef) action {
 	a := action{pass: passRest, apply: func() error { return c.addConstraint(t, def) }}
-	if def.kind == Primary || def.kind == Unique {
+	isKey := def.kind == Primary || def.kind == Unique
+	switch {
+	case def.usingIndex != "":
+		a.pass = passUseIndex
+	case isKey && def.ofColumn:
+		a.pass = passAddColumnKey
+	case isKey:
 		a.pass = passAddKey
+	case def.ofColumn:
+		a.pass = passAddColumnConstraint
 	}
 	return a
 }

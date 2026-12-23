@@ -21,7 +21,10 @@ const (
 	passDrop pass = iota
 	passType
 	passAddColumn
+	passUseIndex
+	passAddColumnKey
 	passAddKey
+	passAddColumnConstraint
 	passRest
 )
 
