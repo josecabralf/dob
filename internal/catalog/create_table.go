@@ -224,6 +224,7 @@ func createPartition(c *Catalog, p *parser, name QName) error {
 		return err
 	}
 	c.Tables = append(c.Tables, t)
+	c.nameAllPartitionCopies()
 	c.list(t, own...)
 	return nil
 }

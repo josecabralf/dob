@@ -26,6 +26,9 @@ type Constraint struct {
 	Include []*Column
 	Ref     *ForeignRef
 	Check   *Expr
+
+	// Postgres gives a foreign key a copy with a name of its own for each partition of its table.
+	partitionCopies map[string]*Table
 }
 
 type ForeignRef struct {
@@ -117,6 +120,7 @@ func (c *Catalog) addConstraint(t *Table, def constraintDef) error {
 		}
 	}
 	t.Constraints = append(t.Constraints, con)
+	c.namePartitionCopies(t, con)
 	for _, u := range def.listed {
 		u.Constraint = con
 		c.list(t, u)
@@ -173,6 +177,7 @@ func (c *Catalog) newConstraint(t *Table, def constraintDef) (*Constraint, error
 		con.Check = newExpr(def.check, t)
 		con.Columns = con.Check.columns()
 	case Foreign:
+		con.partitionCopies = map[string]*Table{}
 		con.Ref, err = c.newForeignRef(t, def)
 		if err != nil {
 			return nil, err

@@ -26,6 +26,7 @@ func (c *Catalog) attachPartition(parent, t *Table, bound *Expr, entry Unmodelle
 	t.Incomplete = false
 	t.Columns, t.Constraints, t.Indexes = nil, nil, nil
 	c.relink()
+	c.nameAllPartitionCopies()
 }
 
 func (t *Table) parts() []string {
@@ -67,6 +68,7 @@ func (c *Catalog) detachPartition(parent *Table, name QName, entry Unmodelled) e
 	}
 	t.Parent = nil
 	t.Bound = nil
+	c.nameAllPartitionCopies()
 	t.Incomplete = true
 	c.relink()
 	entry.Object = "detached from " + parent.String()

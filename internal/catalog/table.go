@@ -52,6 +52,15 @@ func (t *Table) root() *Table {
 	return t
 }
 
+func (t *Table) isInside(partitioned *Table) bool {
+	for t = t.Parent; t != nil; t = t.Parent {
+		if t == partitioned {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Table) findColumn(name string) *Column {
 	for _, col := range t.root().Columns {
 		if col.Name == name {

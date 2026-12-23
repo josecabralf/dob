@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,8 +46,33 @@ func (c *Catalog) constraintName(t *Table, kind ConstraintKind, names []string) 
 	})
 }
 
+func (c *Catalog) nameAllPartitionCopies() {
+	for _, t := range c.Tables {
+		for _, con := range t.Constraints {
+			c.namePartitionCopies(t, con)
+		}
+	}
+}
+
+func (c *Catalog) namePartitionCopies(t *Table, con *Constraint) {
+	if con.Ref == nil {
+		return
+	}
+	maps.DeleteFunc(con.partitionCopies, func(_ string, partition *Table) bool {
+		return !partition.isInside(con.Ref.Table)
+	})
+	named := slices.Collect(maps.Values(con.partitionCopies))
+	for _, partition := range c.Tables {
+		if partition.isInside(con.Ref.Table) && !slices.Contains(named, partition) {
+			con.partitionCopies[c.constraintName(t, Foreign, columnNames(con.Columns))] = partition
+		}
+	}
+}
+
 func (c *Catalog) hasConstraint(name QName) bool {
-	named := func(con *Constraint) bool { return con.Name == name.Name }
+	named := func(con *Constraint) bool {
+		return con.Name == name.Name || con.partitionCopies[name.Name] != nil
+	}
 	for _, t := range c.Tables {
 		if t.Schema == name.Schema && slices.ContainsFunc(t.Constraints, named) {
 			return true
