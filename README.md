@@ -235,7 +235,7 @@ The ends of the line come from the constraints on the columns that refer:
 | `o{` | Several rows can refer to the same row. |
 | `o\|` | At most one row can refer to the same row, because the referring columns are unique. |
 
-Mermaid rejects some characters in names. `dob` replaces them with `_`, and writes `_` before a name such as `pk` or `2fa`. The quoted text then has the real name, such as `named 'Odd Name'`.
+Mermaid rejects some characters in names. `dob` replaces them with `_`, and writes `_` before a name such as `pk` or `2fa`. The quoted text then has the real name, such as `named 'Odd Name'`. In quoted text on a column line, `dob` writes `~` as `#126;`, which mermaid draws as `~`.
 
 ### Where comments come from
 

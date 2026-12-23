@@ -40,6 +40,18 @@ func TestRenderTables(t *testing.T) {
 `,
 		},
 		{
+			"text that mermaid reads as something else",
+			`CREATE TABLE t ("pk-a" int, "uk[]" int, a text DEFAULT '~ ~', b text DEFAULT '` + "x\u2028y" + `'); COMMENT ON TABLE t IS '<a href="x"';`,
+			`%% t: <a href= "x"
+"t" {
+  integer _pk-a "named 'pk-a', null"
+  integer _uk[] "named 'uk[]', null"
+  text a "null, default '#126; #126;'"
+  text b "null, default 'x y'"
+}
+`,
+		},
+		{
 			"name that needs quotes",
 			`CREATE TABLE t (day int, "left" int, CHECK ("left" > day));`,
 			`%%   check ("left" > day)

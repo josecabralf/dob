@@ -36,8 +36,10 @@ type diagram struct {
 }
 
 // oneLine keeps text from ending its line or the Markdown block. Mermaid reads %%{ as the
-// start of a directive and can drop everything after it.
-var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "```", "'''", "%%{", "%% {")
+// start of a directive and can drop everything after it. It starts a line at U+2028 and U+2029 too,
+// and it changes the quotes after =" between < and >, even if they are on different lines.
+var oneLine = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\u2028", " ", "\u2029", " ",
+	"```", "'''", "%%{", "%% {", `="`, `= "`)
 
 func (d *diagram) line(format string, args ...any) {
 	d.WriteString(oneLine.Replace(fmt.Sprintf(format, args...)))
@@ -164,7 +166,7 @@ func (d *diagram) table(c *catalog.Catalog, t *catalog.Table) {
 			facts = slices.Insert(facts, 0, "named '"+col.Name+"'")
 		}
 		if len(facts) > 0 {
-			line += ` "` + singleQuotes(strings.Join(facts, ", ")) + `"`
+			line += ` "` + withoutTilde(singleQuotes(strings.Join(facts, ", "))) + `"`
 		}
 		d.line("%s", line)
 	}
@@ -265,6 +267,11 @@ func singleQuotes(text string) string {
 	return strings.ReplaceAll(text, `"`, "'")
 }
 
+// Mermaid reads "~" in a column line as the start of a generic type, and draws "#126;" as "~".
+func withoutTilde(text string) string {
+	return strings.ReplaceAll(text, "~", "#126;")
+}
+
 var rejectedInEntity = regexp.MustCompile(`["%\\\x00-\x1f]`)
 
 func entityName(t *catalog.Table) string {
@@ -273,7 +280,7 @@ func entityName(t *catalog.Table) string {
 
 var rejectedInWord = regexp.MustCompile(`[^A-Za-z0-9_()\[\]-]`)
 
-var brokenWord = regexp.MustCompile(`^(?i:[^a-z_]|(pk|fk|uk)$)`)
+var brokenWord = regexp.MustCompile(`^(?i:[^a-z_]|(pk|fk|uk)\b)`)
 
 func attributeWord(text string) string {
 	text = rejectedInWord.ReplaceAllString(text, "_")
