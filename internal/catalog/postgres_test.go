@@ -31,10 +31,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// startPostgres starts one container for all tests of this run.
 var startPostgres = sync.OnceValue(func() error {
 	name := fmt.Sprintf("dob-test-%d", os.Getpid())
-	// Everything goes through docker exec, so the container needs no network.
 	out, err := exec.Command("docker", "run", "--detach", "--rm", "--network", "none",
 		"--name", name, "--env", "POSTGRES_PASSWORD=x", "postgres:17").CombinedOutput()
 	if err != nil {
@@ -66,7 +64,6 @@ func psql(t *testing.T, database, input string) string {
 	return string(out)
 }
 
-// postgresFacts applies the migrations to a new database and describes the result.
 func postgresFacts(t *testing.T, database string, dirs []migrations.Dir) []string {
 	t.Helper()
 	if err := exec.Command("docker", "info").Run(); err != nil {
@@ -82,7 +79,7 @@ func postgresFacts(t *testing.T, database string, dirs []migrations.Dir) []strin
 			if err != nil {
 				t.Fatal(err)
 			}
-			psql(t, database, migrations.ForwardPart(string(src)))
+			psql(t, database, migrations.BlankRollback(string(src)))
 		}
 	}
 	lines := strings.Split(strings.TrimSpace(psql(t, database, factsQuery)), "\n")
@@ -102,7 +99,6 @@ func dobTypeNames(line string) string {
 	).Replace(line)
 }
 
-// catalogFacts describes the catalog in the format of testdata/facts.sql.
 func catalogFacts(c *catalog.Catalog) []string {
 	var facts []string
 	add := func(parts ...any) {
@@ -120,7 +116,7 @@ func catalogFacts(c *catalog.Catalog) []string {
 		return ""
 	}
 	for _, t := range c.Tables {
-		owner := t // of the columns
+		owner := t
 		for owner.Parent != nil {
 			owner = owner.Parent
 		}
@@ -192,7 +188,6 @@ func namesOf(columns []*catalog.Column) []string {
 	return names
 }
 
-// diff returns the lines that only dob has with "<" and those that only Postgres has with ">".
 func diff(dob, postgres []string) []string {
 	var out []string
 	for _, line := range dob {
@@ -208,12 +203,10 @@ func diff(dob, postgres []string) []string {
 	return out
 }
 
-// TestPostgres compares the catalog with a real Postgres that ran the same migrations.
-// Every difference must be on an object that dob lists as not modelled.
 func TestPostgres(t *testing.T) {
 	tests := []struct {
 		fixture string
-		dirs    []string // inside the fixture, or nil for the fixture itself
+		dirs    []string
 		listed  []string
 		differs []string
 	}{

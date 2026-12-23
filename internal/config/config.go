@@ -1,4 +1,3 @@
-// Package config reads dob.yaml.
 package config
 
 import (
@@ -16,17 +15,14 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Config is the content of dob.yaml.
 type Config struct {
 	Migrations []string
-	Out        string            // "" for stdout
-	Types      map[string]string // descriptions by name
-	Relations  map[string]string // referenced columns by referencing column
+	Out        string
+	Types      map[string]string
+	Relations  map[string]string
 }
 
-// Read changes the working directory to that of the config file, because every path in the
-// file, the output, and the messages is relative to it.
-func Read(path string) (Config, error) {
+func ReadAndEnterDir(path string) (Config, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
@@ -70,7 +66,6 @@ func parse(src []byte) (Config, error) {
 
 var unknownKey = regexp.MustCompile(`field (\S+) not found in type config\.Config`)
 
-// expand returns the directories that the entries of migrations match, each one once.
 func expand(entries []string) ([]string, error) {
 	var dirs []string
 	var seen []os.FileInfo

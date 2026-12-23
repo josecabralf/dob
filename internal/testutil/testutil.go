@@ -1,4 +1,3 @@
-// Package testutil has what the tests of several packages share.
 package testutil
 
 import (
@@ -7,7 +6,6 @@ import (
 	"testing"
 )
 
-// WriteFiles creates files with their directories under a new root.
 func WriteFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()

@@ -22,6 +22,6 @@ jobs:
           gofmt -d .
           test -z "$(gofmt -l .)"
       - run: go vet ./...
-      # The Postgres comparison skips itself without docker. This step fails instead.
-      - run: docker pull --quiet postgres:17
+      - name: Fail if docker is missing, because the Postgres tests would skip
+        run: docker pull --quiet postgres:17
       - run: go test ./...

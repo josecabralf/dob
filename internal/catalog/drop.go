@@ -5,7 +5,6 @@ import (
 	"fmt"
 )
 
-// dropNames reads the names of a DROP and what follows them.
 func (p *parser) dropNames() (names []QName, cascade bool, err error) {
 	for {
 		name, err := p.qname()
@@ -32,8 +31,8 @@ func dropTable(c *Catalog, p *parser) error {
 	}
 	for i, name := range names {
 		names[i] = c.listedName(name)
-		if names[i] != name && c.findTable(name) != nil {
-			// Nothing here knows whether the temporary table with the same name still exists.
+		temporaryMayStillExist := names[i] != name
+		if temporaryMayStillExist && c.findTable(name) != nil {
 			return errNotModelled
 		}
 		if c.findTable(name) == nil && !c.isListed(names[i]) && !ifExists {
@@ -49,15 +48,14 @@ func dropType(c *Catalog, p *parser) error {
 	if err != nil {
 		return err
 	}
-	known := true
+	mayBeFromExtension := false
 	for _, name := range names {
-		known = known && (c.findType(name) != nil || c.isListed(name))
+		mayBeFromExtension = mayBeFromExtension || c.findType(name) == nil && !c.isListed(name)
 	}
 	if err := c.drop(names, cascade); err != nil {
 		return err
 	}
-	if !known {
-		// An extension or a DO block can have created it.
+	if mayBeFromExtension {
 		return ignoreIf(ifExists, errNotModelled)
 	}
 	return nil
@@ -90,7 +88,6 @@ func dropIndex(c *Catalog, p *parser) error {
 	return errors.Join(errs...)
 }
 
-// dropListed removes the entries of objects that the catalog leaves out.
 func dropListed(c *Catalog, p *parser) error {
 	for _, kind := range listedKinds {
 		if !p.accept(kind.words) {
@@ -98,9 +95,9 @@ func dropListed(c *Catalog, p *parser) error {
 		}
 		ifExists := p.accept("if exists")
 		switch {
-		case kind.owner != "":
+		case kind.ownerWord != "":
 			return dropOwned(c, p, kind.words, ifExists)
-		case ownNames[kind.words]:
+		case outsideRelationNames[kind.words]:
 			return dropFunctions(c, p, kind.words, ifExists)
 		}
 		names, cascade, err := p.dropNames()
@@ -165,7 +162,7 @@ func dropFunctions(c *Catalog, p *parser, kind string, ifExists bool) error {
 	}
 	var errs []error
 	for _, name := range names {
-		errs = append(errs, c.checkMentions(name), c.checkCascade(nil, name))
+		errs = append(errs, c.errIfMentioned(name), c.errIfCascadeMayDropListed(nil, name))
 	}
 	return errors.Join(errs...)
 }

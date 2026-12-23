@@ -22,16 +22,16 @@ type Constraint struct {
 	Kind    ConstraintKind
 	Name    string
 	Comment string
-	Columns []*Column   // for a check, the columns that its expression uses
-	Include []*Column   // key only
-	Ref     *ForeignRef // foreign key only
-	Check   *Expr       // check only
+	Columns []*Column
+	Include []*Column
+	Ref     *ForeignRef
+	Check   *Expr
 }
 
 type ForeignRef struct {
 	Table              *Table
 	Columns            []*Column
-	OnDelete, OnUpdate string // "" for no action
+	OnDelete, OnUpdate string
 }
 
 func (t *Table) primaryKey() *Constraint {
@@ -89,7 +89,6 @@ func mergeKeys(keys []constraintDef) []constraintDef {
 	return merged
 }
 
-// addConstraint adds a constraint, or lists it if it needs something that dob could not read.
 func (c *Catalog) addConstraint(t *Table, def constraintDef) error {
 	def, err := c.useIndex(t, def)
 	var con *Constraint
@@ -97,7 +96,7 @@ func (c *Catalog) addConstraint(t *Table, def constraintDef) error {
 		con, err = c.newConstraint(t, def)
 	}
 	if errors.Is(err, errNotModelled) {
-		entry := def.source
+		entry := def.asUnmodelled
 		entry.Kind = "constraint"
 		entry.Name.Name = def.name
 		if def.name == "" {
@@ -125,21 +124,20 @@ func (c *Catalog) addConstraint(t *Table, def constraintDef) error {
 	return nil
 }
 
-// useIndex turns the index that USING INDEX names into the definition of a key.
 func (c *Catalog) useIndex(t *Table, def constraintDef) (constraintDef, error) {
-	if def.index == "" {
+	if def.usingIndex == "" {
 		return def, nil
 	}
-	def.name = cmp.Or(def.name, def.index)
-	i := slices.IndexFunc(t.Indexes, func(index *Index) bool { return index.Name == def.index })
-	if i < 0 && (t.Partial || c.isListed(QName{t.Schema, def.index})) {
+	def.name = cmp.Or(def.name, def.usingIndex)
+	i := slices.IndexFunc(t.Indexes, func(index *Index) bool { return index.Name == def.usingIndex })
+	if i < 0 && (t.Incomplete || c.isListed(QName{t.Schema, def.usingIndex})) {
 		return def, errNotModelled
 	}
 	if i < 0 {
-		return def, fmt.Errorf("index %s does not exist on %s", def.index, t)
+		return def, fmt.Errorf("index %s does not exist on %s", def.usingIndex, t)
 	}
 	index := t.Indexes[i]
-	if slices.Contains(index.Columns, nil) {
+	if index.hasExpression() {
 		return def, errNotModelled
 	}
 	t.Indexes = slices.Delete(t.Indexes, i, i+1)
@@ -153,7 +151,7 @@ func (c *Catalog) useIndex(t *Table, def constraintDef) (constraintDef, error) {
 	p := &parser{tokens: index.Definition.tokens}
 	p.group()
 	if !p.done() {
-		clause := def.source
+		clause := def.asUnmodelled
 		clause.Object = excerpt(p.tokens[p.pos:])
 		def.listed = append(def.listed, clause)
 	}
@@ -200,7 +198,7 @@ func (c *Catalog) newForeignRef(t *Table, def constraintDef) (*ForeignRef, error
 		return ref, err
 	}
 	key := target.root().primaryKey()
-	if key == nil && target.root().Partial {
+	if key == nil && target.root().Incomplete {
 		return nil, errNotModelled
 	}
 	if key == nil {
@@ -222,17 +220,17 @@ func (c *Catalog) dropConstraint(t *Table, name string, ifExists, cascade bool) 
 	return err
 }
 
-// constraint returns errNotModelled if the constraint can be one that dob could not read.
 func (c *Catalog) constraint(t *Table, name string) (*Constraint, error) {
 	for _, con := range t.Constraints {
 		if con.Name == name {
 			return con, nil
 		}
 	}
-	listed := func(u Unmodelled) bool {
-		return u.Table == t && u.Kind == "constraint" && (u.Name.Name == name || u.Name.Name == "")
+	mayHaveName := func(u Unmodelled) bool {
+		hasUnknownName := u.Name.Name == ""
+		return u.Table == t && u.Kind == "constraint" && (u.Name.Name == name || hasUnknownName)
 	}
-	if t.Partial || slices.ContainsFunc(c.Unmodelled, listed) {
+	if t.Incomplete || slices.ContainsFunc(c.Unmodelled, mayHaveName) {
 		return nil, errNotModelled
 	}
 	return nil, fmt.Errorf("constraint %q does not exist on %s", name, t)
@@ -251,17 +249,15 @@ func (c *Catalog) removeConstraint(t *Table, con *Constraint, cascade bool) erro
 	return c.releaseKey(t, con.Columns, cascade)
 }
 
-// releaseKey drops the foreign keys that needed a key of t that is gone.
 func (c *Catalog) releaseKey(t *Table, key []*Column, cascade bool) error {
-	uses := func(ref *ForeignRef) bool { return ref.Table.root() == t && sameColumns(ref.Columns, key) }
+	mayUseKey := func(ref *ForeignRef) bool { return ref.Table.root() == t && sameColumnSet(ref.Columns, key) }
 	if !t.hasKey(key) {
-		c.removeForeignKeys(uses)
+		c.removeForeignKeys(mayUseKey)
 		return nil
 	}
 	if cascade && slices.ContainsFunc(c.Tables, func(other *Table) bool {
-		return slices.ContainsFunc(other.Constraints, func(con *Constraint) bool { return con.Ref != nil && uses(con.Ref) })
+		return slices.ContainsFunc(other.Constraints, func(con *Constraint) bool { return con.Ref != nil && mayUseKey(con.Ref) })
 	}) {
-		// A foreign key that used the other key stays, and nothing here knows which one it used.
 		return errNotModelled
 	}
 	return nil
@@ -279,17 +275,15 @@ func (c *Catalog) removeForeignKeys(match func(*ForeignRef) bool) {
 	}
 }
 
-// hasKey tells whether a foreign key can refer to these columns.
 func (t *Table) hasKey(columns []*Column) bool {
 	return slices.ContainsFunc(t.Constraints, func(con *Constraint) bool {
-		return (con.Kind == Primary || con.Kind == Unique) && sameColumns(con.Columns, columns)
+		return (con.Kind == Primary || con.Kind == Unique) && sameColumnSet(con.Columns, columns)
 	}) || slices.ContainsFunc(t.Indexes, func(index *Index) bool {
-		return index.Unique && index.Where == nil && sameColumns(index.Columns, columns)
+		return index.Unique && index.Where == nil && sameColumnSet(index.Columns, columns)
 	})
 }
 
-// sameColumns ignores the order.
-func sameColumns(a, b []*Column) bool {
+func sameColumnSet(a, b []*Column) bool {
 	return len(a) == len(b) && !slices.ContainsFunc(a, func(col *Column) bool { return !slices.Contains(b, col) })
 }
 
@@ -308,7 +302,6 @@ func (c *Catalog) renameConstraint(t *Table, from, to string) error {
 	return err
 }
 
-// IsUnique tells whether a key covers some or all of the columns.
 func (t *Table) IsUnique(columns []*Column) bool {
 	covered := func(key []*Column) bool {
 		return !slices.ContainsFunc(key, func(col *Column) bool { return !slices.Contains(columns, col) })

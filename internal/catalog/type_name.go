@@ -6,8 +6,7 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// typePhrases are the type names of several words. A longer phrase comes before its start.
-var typePhrases = []struct{ words, name string }{
+var typePhrasesLongestFirst = []struct{ words, name string }{
 	{"double precision", "double precision"},
 	{"national character varying", "varchar"},
 	{"national char varying", "varchar"},
@@ -32,7 +31,6 @@ var typePhrases = []struct{ words, name string }{
 	{"interval second", "interval second"},
 }
 
-// typeAliases gives each built-in type one name.
 var typeAliases = map[string]string{
 	"int": "integer", "int4": "integer", "int8": "bigint", "int2": "smallint",
 	"bool": "boolean", "float8": "double precision", "float4": "real",
@@ -53,7 +51,7 @@ var builtinTypes = lexer.WordSet(`integer bigint smallint boolean real float num
 
 func (p *parser) typ() (TypeRef, error) {
 	var ref TypeRef
-	for _, phrase := range typePhrases {
+	for _, phrase := range typePhrasesLongestFirst {
 		if p.accept(phrase.words) {
 			ref.Name = QName{"pg_catalog", phrase.name}
 			break

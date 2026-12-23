@@ -7,7 +7,6 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// parser reads the tokens of one statement.
 type parser struct {
 	file   string
 	tokens []lexer.Token
@@ -22,7 +21,6 @@ func (p *parser) skip() {
 	p.pos = min(p.pos+1, len(p.tokens))
 }
 
-// at tells whether the next tokens are these keywords and symbols.
 func (p *parser) at(words string) bool {
 	for i, word := range strings.Fields(words) {
 		if p.pos+i >= len(p.tokens) || !p.tokens[p.pos+i].Is(word) {
@@ -36,7 +34,6 @@ func (p *parser) atAny(phrases ...string) bool {
 	return slices.ContainsFunc(phrases, p.at)
 }
 
-// accept moves past these keywords and symbols if they come next.
 func (p *parser) accept(words string) bool {
 	if !p.at(words) {
 		return false
@@ -45,7 +42,6 @@ func (p *parser) accept(words string) bool {
 	return true
 }
 
-// acceptAny returns the first phrase that comes next, or "".
 func (p *parser) acceptAny(phrases ...string) string {
 	for _, phrase := range phrases {
 		if p.accept(phrase) {
@@ -70,7 +66,6 @@ func (p *parser) name() (string, error) {
 	return p.tokens[p.pos-1].Text, nil
 }
 
-// path reads a name with any number of qualifiers.
 func (p *parser) path() ([]string, error) {
 	first, err := p.name()
 	if err != nil {
@@ -96,7 +91,6 @@ func (p *parser) qname() (QName, error) {
 	return qualified(path), nil
 }
 
-// names reads a list of names in parentheses.
 func (p *parser) names() ([]string, error) {
 	if err := p.expect("("); err != nil {
 		return nil, err
@@ -117,8 +111,6 @@ func (p *parser) names() ([]string, error) {
 	}
 }
 
-// until moves to the next comma, closing bracket, or stop word outside brackets and CASE ... END.
-// It returns the tokens before it. A stop word does not count as the first token.
 func (p *parser) until(stops ...string) []lexer.Token {
 	start := p.pos
 	depth := 0
@@ -139,7 +131,6 @@ func (p *parser) until(stops ...string) []lexer.Token {
 	return p.tokens[start:]
 }
 
-// group reads (...) and returns the tokens inside.
 func (p *parser) group() ([]lexer.Token, error) {
 	start := p.pos + 1
 	if err := p.expect("("); err != nil {
@@ -153,42 +144,36 @@ func (p *parser) group() ([]lexer.Token, error) {
 	return p.tokens[start : p.pos-1], nil
 }
 
-// commentsOn joins the comments on the tokens.
 func commentsOn(tokens []lexer.Token) string {
 	text := ""
 	for _, t := range tokens {
-		text = lexer.JoinComments(lexer.JoinComments(text, t.Above), t.Trail)
+		text = lexer.JoinComments(lexer.JoinComments(text, t.CommentAbove), t.CommentAfter)
 	}
 	return text
 }
 
-// comment returns the comments on the list element that starts at the token start and ends before
-// the next one. A comma at the start of a line has the comment above that line.
-func (p *parser) comment(start int) string {
+func (p *parser) elementComment(start int) string {
 	text := commentsOn(p.tokens[start:p.pos])
 	if start > 0 && p.tokens[start-1].Is(",") {
-		text = lexer.JoinComments(p.tokens[start-1].Above, text)
+		text = lexer.JoinComments(p.tokens[start-1].CommentAbove, text)
 	}
 	if p.at(",") {
-		text = lexer.JoinComments(text, p.tokens[p.pos].Trail)
+		text = lexer.JoinComments(text, p.tokens[p.pos].CommentAfter)
 	}
 	return text
 }
 
-// outerComment returns the comments of a statement with a list, without those of the elements.
-// The list starts after the token open, and the token before the next one closes it.
 func (p *parser) outerComment(open int) string {
 	text := commentsOn(p.tokens[:min(open+1, len(p.tokens))])
 	if last := p.pos - 1; last > open {
-		text = lexer.JoinComments(text, p.tokens[last].Trail)
+		text = lexer.JoinComments(text, p.tokens[last].CommentAfter)
 	}
 	if last := len(p.tokens) - 1; last >= p.pos {
-		text = lexer.JoinComments(text, p.tokens[last].Trail)
+		text = lexer.JoinComments(text, p.tokens[last].CommentAfter)
 	}
 	return text
 }
 
-// entry lists something that starts at the next token.
 func (p *parser) entry(object string) Unmodelled {
 	u := Unmodelled{Object: object, statement: p.tokens, File: p.file}
 	if !p.done() {
@@ -197,12 +182,10 @@ func (p *parser) entry(object string) Unmodelled {
 	return u
 }
 
-// statement lists the object that the whole statement is about.
 func (p *parser) statement(kind string, name QName) Unmodelled {
 	return Unmodelled{Kind: kind, Name: name, statement: p.tokens, File: p.file, Line: p.tokens[0].Line}
 }
 
-// owner reads the table name after the given word.
 func (p *parser) owner(word string) (QName, error) {
 	for !p.done() && !p.at(word) {
 		p.pos++
@@ -213,7 +196,6 @@ func (p *parser) owner(word string) (QName, error) {
 	return p.qname()
 }
 
-// storage moves past WITH (...) or one of the words and the name after it. They only say how data is stored.
 func (p *parser) storage(words ...string) bool {
 	if p.at("with (") {
 		p.accept("with")

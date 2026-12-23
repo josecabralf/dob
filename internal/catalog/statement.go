@@ -8,8 +8,6 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// statements maps the words that a statement starts with to its handler. The first match counts.
-// A statement without an entry is listed.
 var statements = []struct {
 	words string
 	apply func(*Catalog, *parser) error
@@ -56,22 +54,21 @@ var statements = []struct {
 	{"release", ignore},
 }
 
-// listedKinds are the objects that CREATE can name but the catalog leaves out.
 var listedKinds = []struct {
-	words string
-	owner string // word before the table that it belongs to
+	words     string
+	ownerWord string
 }{
 	{words: "view"},
 	{words: "materialized view"},
 	{words: "foreign table"},
-	{words: "table"}, // temporary only, the others have a handler
+	{words: "table"},
 	{words: "sequence"},
 	{words: "function"},
 	{words: "procedure"},
 	{words: "aggregate"},
-	{words: "trigger", owner: "on"},
-	{words: "policy", owner: "on"},
-	{words: "rule", owner: "to"},
+	{words: "trigger", ownerWord: "on"},
+	{words: "policy", ownerWord: "on"},
+	{words: "rule", ownerWord: "to"},
 }
 
 func applyStatement(c *Catalog, p *parser) error {
@@ -110,7 +107,6 @@ func setting(_ *Catalog, p *parser) error {
 
 var errSearchPath = errors.New("a change of search_path is not supported, because it decides the schema of every later name")
 
-// query handles SELECT and WITH, which can create a table with INTO or change search_path.
 func query(c *Catalog, p *parser) error {
 	verb := p.tokens[0]
 	depth := 0
@@ -154,7 +150,7 @@ func selectInto(c *Catalog, p *parser) error {
 		c.Unmodelled = append(c.Unmodelled, entry)
 		return nil
 	}
-	return c.addTable(tableDef{name: name, comment: p.tokens[0].Above, partial: true, listed: []Unmodelled{entry}})
+	return c.addTable(tableDef{name: name, comment: p.tokens[0].CommentAbove, incomplete: true, listed: []Unmodelled{entry}})
 }
 
 func createSchema(_ *Catalog, p *parser) error {
@@ -174,7 +170,6 @@ func createSchema(_ *Catalog, p *parser) error {
 	return nil
 }
 
-// createListed adds an entry for an object that the catalog leaves out.
 func createListed(c *Catalog, p *parser) error {
 	replace := p.accept("or replace")
 	p.acceptAny("global", "local")
@@ -197,8 +192,8 @@ func createListed(c *Catalog, p *parser) error {
 		if ifNotExists && c.isListed(entry.Name) {
 			return nil
 		}
-		if kind.owner != "" {
-			owner, err := p.owner(kind.owner)
+		if kind.ownerWord != "" {
+			owner, err := p.owner(kind.ownerWord)
 			if err != nil {
 				return err
 			}

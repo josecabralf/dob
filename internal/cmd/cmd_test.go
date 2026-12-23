@@ -10,7 +10,6 @@ import (
 	"github.com/josecabralf/dob/internal/testutil"
 )
 
-// runDob starts each run in the same directory, as a shell does.
 func runDob(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -366,10 +365,10 @@ dob: warning: relations: skipped t.gone -> nope.id: t.gone does not exist
 func TestSizeWarning(t *testing.T) {
 	t.Chdir(testutil.WriteFiles(t, map[string]string{"dob.yaml": "migrations: [db]\nout: schema.md\n", "db/1.sql": ""}))
 	const limit = 50_000
-	// The emoji has two UTF-16 units and four bytes, the other letter one unit and two bytes.
+	const unequalByteRuneAndUTF16Counts = "😀é"
 	generate := func(padding int) (block, stderr string, code int) {
 		t.Helper()
-		sql := "CREATE TABLE t (a int); -- 😀é" + strings.Repeat("x", padding)
+		sql := "CREATE TABLE t (a int); -- " + unequalByteRuneAndUTF16Counts + strings.Repeat("x", padding)
 		if err := os.WriteFile("db/1.sql", []byte(sql), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -392,7 +391,6 @@ func TestSizeWarning(t *testing.T) {
 	}
 }
 
-// A link gives a directory a second name.
 func TestConfigLinkedDirectory(t *testing.T) {
 	t.Chdir(testutil.WriteFiles(t, map[string]string{
 		"dob.yaml":      "migrations: ['db/*']",

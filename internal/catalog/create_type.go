@@ -47,7 +47,7 @@ func (p *parser) enumValues(t *Type) error {
 			return err
 		}
 		t.Values = append(t.Values, value)
-		if comment := p.comment(start); comment != "" {
+		if comment := p.elementComment(start); comment != "" {
 			t.ValueComments[value] = comment
 		}
 		if !p.accept(",") && !p.at(")") {
@@ -68,7 +68,7 @@ func (p *parser) fields(c *Catalog, t *Type) error {
 		if err != nil {
 			return err
 		}
-		t.Fields = append(t.Fields, &Column{Name: name, Comment: p.comment(start), Type: c.resolve(typ)})
+		t.Fields = append(t.Fields, &Column{Name: name, Comment: p.elementComment(start), Type: c.resolve(typ)})
 		if !p.accept(",") && !p.at(")") {
 			return errNotModelled
 		}

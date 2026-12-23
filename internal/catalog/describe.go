@@ -10,8 +10,6 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// DescribeTypes keeps the descriptions from the config. It returns a warning for each type that
-// does not need one.
 func (c *Catalog) DescribeTypes(types map[string]string) (warnings []string, err error) {
 	c.Described = map[string]string{}
 	for _, key := range slices.Sorted(maps.Keys(types)) {
@@ -35,7 +33,6 @@ func (c *Catalog) DescribeTypes(types map[string]string) (warnings []string, err
 	return warnings, nil
 }
 
-// AddRelations adds the references from the config, and returns a warning for each one that it skips.
 func (c *Catalog) AddRelations(relations map[string]string) (warnings []string, err error) {
 	for _, from := range slices.Sorted(maps.Keys(relations)) {
 		to := relations[from]
@@ -52,7 +49,7 @@ func (c *Catalog) AddRelations(relations map[string]string) (warnings []string, 
 			continue
 		}
 		columns, targets := []*Column{col}, []*Column{targetCol}
-		if slices.ContainsFunc(t.Relations, func(con *Constraint) bool { return slices.Equal(con.Columns, columns) }) {
+		if slices.ContainsFunc(t.UnenforcedRefs, func(con *Constraint) bool { return slices.Equal(con.Columns, columns) }) {
 			return nil, fmt.Errorf("relations: %s is listed twice", from)
 		}
 		if slices.ContainsFunc(t.Constraints, func(con *Constraint) bool {
@@ -62,12 +59,11 @@ func (c *Catalog) AddRelations(relations map[string]string) (warnings []string, 
 			continue
 		}
 		ref := &ForeignRef{Table: target, Columns: targets}
-		t.Relations = append(t.Relations, &Constraint{Kind: Foreign, Columns: columns, Ref: ref})
+		t.UnenforcedRefs = append(t.UnenforcedRefs, &Constraint{Kind: Foreign, Columns: columns, Ref: ref})
 	}
 	return warnings, nil
 }
 
-// relationEnd finds a column that the config names, or says why the diagram has no place for it.
 func (c *Catalog) relationEnd(text string) (t *Table, col *Column, problem string, err error) {
 	path := dottedName(text)
 	last := len(path) - 1
@@ -80,7 +76,7 @@ func (c *Catalog) relationEnd(text string) (t *Table, col *Column, problem strin
 		col = t.findColumn(path[last])
 	}
 	switch {
-	case col == nil && (c.isListed(name) || t != nil && t.root().Partial):
+	case col == nil && (c.isListed(name) || t != nil && t.root().Incomplete):
 		problem = text + ` is not in the diagram, see "Not modelled"`
 	case col == nil:
 		problem = text + " does not exist"
@@ -90,8 +86,6 @@ func (c *Catalog) relationEnd(text string) (t *Table, col *Column, problem strin
 	return t, col, problem, nil
 }
 
-// dottedName splits a name from the config, which has the syntax of SQL. A reserved word needs no
-// quotes. The result is nil if the text is not a name.
 func dottedName(text string) []string {
 	tokens, err := lexer.Lex(text)
 	if err != nil || len(tokens)%2 == 0 {

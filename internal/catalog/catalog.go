@@ -1,4 +1,3 @@
-// Package catalog folds PostgreSQL statements into the schema that they produce.
 package catalog
 
 import (
@@ -11,28 +10,23 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// Catalog is the schema that the migrations read so far produce.
 type Catalog struct {
 	Tables     []*Table
 	Types      []*Type
-	Described  map[string]string // what the config says about types, by printed name
+	Described  map[string]string
 	Unmodelled []Unmodelled
 }
 
-// QName is a name with its schema.
 type QName struct {
 	Schema, Name string
 }
 
-// errNotModelled means that dob does not understand a statement, so it is listed and the run goes on.
-// Any other error means that the statement contradicts the catalog, and it ends the run.
 var errNotModelled = errors.New("not modelled")
 
 func existsError(name QName) error {
 	return fmt.Errorf("%s already exists", name)
 }
 
-// Apply changes the catalog as one statement of a migration file does.
 func (c *Catalog) Apply(file string, stmt []lexer.Token) error {
 	p := &parser{file: file, tokens: stmt}
 	err := applyStatement(c, p)
@@ -73,23 +67,19 @@ func (c *Catalog) findType(name QName) *Type {
 	return nil
 }
 
-// isTaken tells whether a new relation cannot get this name.
 func (c *Catalog) isTaken(name QName) bool {
 	return c.hasRelation(name) || c.isListed(name)
 }
 
-// claim makes sure that a new relation can have this name. Postgres accepted the statement,
-// so a listed relation with the name is gone, for example because of a CASCADE.
 func (c *Catalog) claim(name QName) error {
 	if c.hasRelation(name) {
 		return existsError(name)
 	}
-	c.unlist(func(u Unmodelled) bool { return u.isRelation(name) })
+	alreadyDropped := func(u Unmodelled) bool { return u.isRelation(name) }
+	c.unlist(alreadyDropped)
 	return nil
 }
 
-// table returns the table that a statement names. A view or another relation
-// that is only listed gives errNotModelled.
 func (c *Catalog) table(name QName) (*Table, error) {
 	if c.listedName(name) != name {
 		return nil, errNotModelled
@@ -103,7 +93,6 @@ func (c *Catalog) table(name QName) (*Table, error) {
 	return nil, fmt.Errorf("table %s does not exist", name)
 }
 
-// renameSchema returns errNotModelled if an expression still has the old name.
 func (c *Catalog) renameSchema(from, to string) error {
 	rename := func(name *QName) {
 		if name.Schema == from {
@@ -121,14 +110,12 @@ func (c *Catalog) renameSchema(from, to string) error {
 	}
 	for i := range c.Unmodelled {
 		rename(&c.Unmodelled[i].Name)
-		rename(&c.Unmodelled[i].On)
+		rename(&c.Unmodelled[i].ListedOwner)
 	}
-	return c.checkMentions(from)
+	return c.errIfMentioned(from)
 }
 
-// checkMentions returns errNotModelled if an expression has this name or text. Only the names
-// of columns change in an expression, so other names can be outdated.
-func (c *Catalog) checkMentions(text string) error {
+func (c *Catalog) errIfMentioned(text string) error {
 	mentioned := mentions(text)
 	if slices.ContainsFunc(c.expressions(), mentioned) {
 		return errNotModelled
@@ -136,9 +123,7 @@ func (c *Catalog) checkMentions(text string) error {
 	return nil
 }
 
-// checkCascade returns errNotModelled if a listed object uses all of these names. CASCADE can have
-// dropped it. What belongs to the table t does not count.
-func (c *Catalog) checkCascade(t *Table, names ...string) error {
+func (c *Catalog) errIfCascadeMayDropListed(t *Table, names ...string) error {
 	for _, u := range c.Unmodelled {
 		isClause := u.Kind == "" && (u.Column != nil || u.Constraint != nil)
 		if isClause || t != nil && u.Table == t {
@@ -191,8 +176,6 @@ func (c *Catalog) expressions() []*Expr {
 	return slices.DeleteFunc(all, func(e *Expr) bool { return e == nil })
 }
 
-// drop removes tables, types, and listed relations with what depends on them. It returns
-// errNotModelled if CASCADE can have dropped more than that.
 func (c *Catalog) drop(names []QName, cascade bool) error {
 	names = slices.Clone(names)
 	isGone := func(name QName) bool { return slices.Contains(names, name) }
@@ -213,7 +196,7 @@ func (c *Catalog) drop(names []QName, cascade bool) error {
 		}
 	}
 	c.unlist(func(u Unmodelled) bool {
-		return u.Table != nil && isGone(u.Table.QName) || u.Type != nil && isGone(u.Type.QName) || isGone(u.On) ||
+		return u.Table != nil && isGone(u.Table.QName) || u.Type != nil && isGone(u.Type.QName) || isGone(u.ListedOwner) ||
 			slices.ContainsFunc(names, u.isRelation)
 	})
 	c.Tables = slices.DeleteFunc(c.Tables, func(t *Table) bool { return isGone(t.QName) })
@@ -245,13 +228,12 @@ func (c *Catalog) drop(names []QName, cascade bool) error {
 	}
 	if cascade {
 		for _, name := range names {
-			errs = append(errs, c.checkMentions(name.Name), c.checkCascade(nil, name.Name))
+			errs = append(errs, c.errIfMentioned(name.Name), c.errIfCascadeMayDropListed(nil, name.Name))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// dropSchema returns errNotModelled in the same cases as drop.
 func (c *Catalog) dropSchema(schema string, cascade bool) error {
 	var names []QName
 	for _, t := range c.Tables {
@@ -267,15 +249,14 @@ func (c *Catalog) dropSchema(schema string, cascade bool) error {
 	if len(names) > 0 && !cascade {
 		return fmt.Errorf("schema %s still has %s", schema, names[0])
 	}
-	c.unlist(func(u Unmodelled) bool { return u.Name.Schema == schema || u.On.Schema == schema })
+	c.unlist(func(u Unmodelled) bool { return u.Name.Schema == schema || u.ListedOwner.Schema == schema })
 	err := c.drop(names, cascade)
 	if cascade {
-		err = errors.Join(err, c.checkMentions(schema), c.checkCascade(nil, schema))
+		err = errors.Join(err, c.errIfMentioned(schema), c.errIfCascadeMayDropListed(nil, schema))
 	}
 	return err
 }
 
-// typeRefs returns every use of a type.
 func (c *Catalog) typeRefs() []*TypeRef {
 	var refs []*TypeRef
 	for _, t := range c.Tables {
@@ -294,7 +275,6 @@ func (c *Catalog) typeRefs() []*TypeRef {
 	return refs
 }
 
-// relink points every expression and foreign key at the columns that its table has now.
 func (c *Catalog) relink() {
 	for _, t := range c.Tables {
 		for _, col := range t.Columns {
@@ -316,7 +296,6 @@ func (c *Catalog) relink() {
 	}
 }
 
-// hasRelation tells whether a table, an index, or anything else that shares their names has this name.
 func (c *Catalog) hasRelation(name QName) bool {
 	if c.findTable(name) != nil {
 		return true
@@ -327,7 +306,6 @@ func (c *Catalog) hasRelation(name QName) bool {
 	return c.findIndex(name) != nil
 }
 
-// Fold applies the statements of one migration file.
 func (c *Catalog) Fold(file, src string) error {
 	tokens, err := lexer.Lex(src)
 	if err != nil {
@@ -348,7 +326,6 @@ func qualified(path []string) QName {
 	return QName{path[len(path)-2], path[len(path)-1]}
 }
 
-// UndefinedTypes returns the types that columns use but nothing explains.
 func (c *Catalog) UndefinedTypes() []string {
 	var names []string
 	add := func(ref TypeRef) {

@@ -46,7 +46,7 @@ ALTER DOMAIN positive RENAME TO above_zero;
 ALTER DOMAIN above_zero SET SCHEMA s;
 ALTER TYPE s.above_zero RENAME TO above;
 
--- Everything in a schema follows its name.
+
 CREATE TABLE s.parent (id int PRIMARY KEY, f s.feeling, whole t);
 CREATE TABLE s.child (id int REFERENCES s.parent, whole s.parent);
 CREATE VIEW s.v AS SELECT 1 AS one;
@@ -56,7 +56,7 @@ CREATE SCHEMA s;
 CREATE TABLE s.parent (id int);
 CREATE VIEW s.v AS SELECT 1 AS one;
 
--- Names of listed objects.
+
 CREATE MATERIALIZED VIEW mv AS SELECT 1 AS one;
 ALTER MATERIALIZED VIEW mv RENAME TO mv2;
 ALTER VIEW s.v SET SCHEMA public;

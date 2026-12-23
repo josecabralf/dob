@@ -19,9 +19,13 @@ type indexDef struct {
 }
 
 type indexKey struct {
-	column   string // "" for an expression
-	from, to int    // where the column or expression is in the definition
+	column   string
+	from, to int
 	included bool
+}
+
+func (k indexKey) isExpression() bool {
+	return k.column == ""
 }
 
 func createIndex(c *Catalog, p *parser) error {
@@ -64,7 +68,7 @@ func addIndex(c *Catalog, p *parser, unique bool) error {
 		return err
 	}
 	if listed {
-		entry.On = c.listedName(def.table)
+		entry.ListedOwner = c.listedName(def.table)
 		entry.Object = excerpt(p.tokens)
 		c.Unmodelled = append(c.Unmodelled, entry)
 		return nil
@@ -124,7 +128,6 @@ func (p *parser) index() (indexDef, error) {
 	return def, nil
 }
 
-// indexKeys reads a list of index columns. The definition starts at the token start.
 func (p *parser) indexKeys(def *indexDef, start int, included bool) error {
 	if err := p.expect("("); err != nil {
 		return err
@@ -140,14 +143,14 @@ func (p *parser) indexKeys(def *indexDef, start int, included bool) error {
 				key.column = path[len(path)-1]
 			}
 		}
-		if key.column == "" {
+		if key.isExpression() {
 			if _, err := p.group(); err != nil {
 				return err
 			}
 		}
 		key.to = p.pos - start
 		def.keys = append(def.keys, key)
-		p.until() // operator class, sort order, and other options
+		p.until()
 		if p.accept(")") {
 			return nil
 		}
@@ -157,8 +160,7 @@ func (p *parser) indexKeys(def *indexDef, start int, included bool) error {
 	}
 }
 
-// catalogTypeNames are the names in pg_type of the types that SQL calls something else.
-var catalogTypeNames = map[string]string{
+var pgTypeNames = map[string]string{
 	"integer": "int4", "bigint": "int8", "smallint": "int2", "boolean": "bool",
 	"real": "float4", "double precision": "float8", "char": "bpchar",
 }
@@ -189,7 +191,7 @@ func figureName(tokens []lexer.Token) (name string, strong bool) {
 		}
 		if !strong {
 			name, _, _ = strings.Cut(ref.Name.Name, " ")
-			if internal, ok := catalogTypeNames[ref.Name.Name]; ok {
+			if internal, ok := pgTypeNames[ref.Name.Name]; ok {
 				name = internal
 			}
 		}

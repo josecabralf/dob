@@ -30,7 +30,6 @@ func alterTable(c *Catalog, p *parser) error {
 	return runActions(actions, func(entry Unmodelled) { c.list(t, entry) })
 }
 
-// tableActions reads one action. An ADD COLUMN gives one more for each of its constraints.
 func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
 	if p.accept("owner to") {
 		p.skip()
@@ -44,7 +43,7 @@ func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
 		p.pos = start
 		p.unread()
 		return []action{{pass: passRest, apply: func() error {
-			t.Partial = true
+			t.Incomplete = true
 			return errNotModelled
 		}}}, nil
 	}
@@ -52,15 +51,15 @@ func (p *parser) tableActions(c *Catalog, t *Table) ([]action, error) {
 }
 
 func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
-	if t.Parent != nil && !p.atAny("rename to", "set schema", "attach partition", "detach partition") {
-		// The catalog has no place for what a partition does not share with its parent.
+	divergesFromParent := t.Parent != nil && !p.atAny("rename to", "set schema", "attach partition", "detach partition")
+	if divergesFromParent {
 		p.unread()
 		return one(passRest, notModelled)
 	}
 	start := p.pos
 	switch {
 	case p.accept("add"):
-		if p.atAny(tableConstraints...) {
+		if p.atAny(constraintStarts...) {
 			return p.addConstraint(c, t, start)
 		}
 		p.accept("column")
@@ -82,7 +81,7 @@ func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 		}
 		cascade := p.cascade()
 		return one(passDrop, func() error {
-			if ifExists && !t.Partial && t.findColumn(name) == nil {
+			if ifExists && !t.Incomplete && t.findColumn(name) == nil {
 				return nil
 			}
 			columns, err := t.columns([]string{name})
@@ -91,7 +90,7 @@ func (p *parser) knownTableActions(c *Catalog, t *Table) ([]action, error) {
 			}
 			err = c.dropColumn(t, columns[0], cascade)
 			if err == nil && cascade {
-				return c.checkCascade(t, t.Name, name)
+				return c.errIfCascadeMayDropListed(t, t.Name, name)
 			}
 			return err
 		})
@@ -167,11 +166,10 @@ func (p *parser) addColumn(c *Catalog, t *Table, start int) ([]action, error) {
 		if ifNotExists && t.findColumn(def.name) != nil {
 			return nil
 		}
-		if ifNotExists && t.Partial {
-			// The column can exist already, with another definition.
+		if ifNotExists && t.Incomplete {
 			return errNotModelled
 		}
-		if err := c.addColumn(t, def); err != nil {
+		if err := c.addColumnWithoutGenerated(t, def); err != nil {
 			return err
 		}
 		added = true
@@ -206,8 +204,7 @@ func (p *parser) alterColumn(c *Catalog, t *Table) ([]action, error) {
 			return apply(columns[0])
 		}}}, nil
 	}
-	// rest lists the words that are left, such as the options of an identity.
-	rest := func() []Unmodelled {
+	unreadOptions := func() []Unmodelled {
 		entry := p.entry("")
 		tokens := p.until()
 		if len(tokens) == 0 {
@@ -271,7 +268,7 @@ func (p *parser) alterColumn(c *Catalog, t *Table) ([]action, error) {
 			return nil, err
 		}
 		p.accept("as identity")
-		options := rest()
+		options := unreadOptions()
 		return change(passRest, func(col *Column) error {
 			col.Identity = identity
 			c.listColumn(t, col, options...)

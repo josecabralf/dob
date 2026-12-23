@@ -9,7 +9,6 @@ import (
 	"github.com/josecabralf/dob/internal/catalog"
 )
 
-// tableLines folds one file and returns the lines of the output from the first table on.
 func tableLines(t *testing.T, sql string) string {
 	t.Helper()
 	c := &catalog.Catalog{}

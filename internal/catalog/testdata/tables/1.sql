@@ -3,7 +3,7 @@ CREATE TYPE mood AS ENUM ('ok', 'it''s bad', 'a|b');
 CREATE TYPE span AS RANGE (subtype = int4);
 CREATE DOMAIN positive AS int CONSTRAINT above_zero CHECK (VALUE > 0) CHECK (VALUE < 100) NOT NULL;
 
--- Each part names something that comes later in the statement.
+
 CREATE TABLE forward (
     FOREIGN KEY (parent) REFERENCES forward,
     CHECK (low < high),

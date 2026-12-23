@@ -3,7 +3,7 @@ CREATE TYPE s.mood AS ENUM ('ok');
 CREATE DOMAIN s.moods AS s.mood[];
 CREATE TYPE pair AS (x int, y s.moods);
 
--- Foreign keys and columns of other tables depend on what is dropped.
+
 CREATE TABLE a (id int PRIMARY KEY, code int, m s.mood, CHECK (m IS NOT NULL AND code > 0));
 CREATE TABLE b (id int PRIMARY KEY, a_id int REFERENCES a, whole a, n int);
 CREATE TABLE c (id int REFERENCES b, a_id int REFERENCES a, moods s.moods, "values" s.mood[] UNIQUE, p pair);
@@ -15,7 +15,7 @@ DROP INDEX a_code CASCADE;
 DROP TYPE s.mood CASCADE;
 DROP TABLE a CASCADE;
 
--- Two tables that refer to each other, without CASCADE.
+
 CREATE TABLE left_side (id int PRIMARY KEY, r int);
 CREATE TABLE right_side (id int PRIMARY KEY, l int REFERENCES left_side);
 ALTER TABLE left_side ADD FOREIGN KEY (r) REFERENCES right_side;
@@ -23,7 +23,7 @@ DROP TABLE left_side, right_side;
 CREATE TABLE left_side (id int PRIMARY KEY);
 DROP TABLE IF EXISTS nope, left_side RESTRICT;
 
--- Partitions go with their parent.
+
 CREATE TABLE logs (id int PRIMARY KEY) PARTITION BY RANGE (id);
 CREATE TABLE logs_1 PARTITION OF logs FOR VALUES FROM (1) TO (9) PARTITION BY RANGE (id);
 CREATE TABLE logs_1_a PARTITION OF logs_1 FOR VALUES FROM (1) TO (2);
@@ -39,7 +39,7 @@ DROP TYPE IF EXISTS nope;
 CREATE TYPE span AS RANGE (subtype = int4);
 DROP TYPE span;
 
--- Listed objects.
+
 CREATE VIEW v AS SELECT 1 AS one;
 CREATE VIEW w AS SELECT 1 AS one;
 CREATE MATERIALIZED VIEW mv AS SELECT 1 AS one;
@@ -64,7 +64,7 @@ DROP FUNCTION f(int), g(int);
 DROP FUNCTION h CASCADE;
 DROP SEQUENCE seq;
 
--- Everything in a schema goes with it.
+
 CREATE TYPE s.other AS ENUM ('x');
 CREATE TABLE s.t (id int PRIMARY KEY);
 CREATE INDEX ON s.t (id);
@@ -77,7 +77,7 @@ DROP SCHEMA IF EXISTS s;
 CREATE SCHEMA s;
 CREATE TABLE s.t (id int);
 
--- CASCADE can drop something that is only listed.
+
 CREATE TABLE base (id int PRIMARY KEY);
 CREATE VIEW on_base AS SELECT id FROM base;
 CREATE TABLE child (extra int) INHERITS (base);

@@ -9,11 +9,10 @@ import (
 )
 
 type Partition struct {
-	Strategy string // range, list, or hash
+	Strategy string
 	Key      *Expr
 }
 
-// attachPartition makes t share the columns of the parent. It lists what t has and the parent does not.
 func (c *Catalog) attachPartition(parent, t *Table, bound *Expr, entry Unmodelled) {
 	shared := parent.root().parts()
 	for _, part := range t.parts() {
@@ -24,12 +23,11 @@ func (c *Catalog) attachPartition(parent, t *Table, bound *Expr, entry Unmodelle
 	}
 	t.Parent = parent
 	t.Bound = bound
-	t.Partial = false
+	t.Incomplete = false
 	t.Columns, t.Constraints, t.Indexes = nil, nil, nil
 	c.relink()
 }
 
-// parts describes the columns, constraints, and indexes of a table.
 func (t *Table) parts() []string {
 	var parts []string
 	for _, col := range t.Columns {
@@ -52,7 +50,6 @@ func (t *Table) parts() []string {
 	return parts
 }
 
-// detachPartition copies the columns. The entry says that the constraints and indexes are not known.
 func (c *Catalog) detachPartition(parent *Table, name QName, entry Unmodelled) error {
 	t, err := c.table(name)
 	if err != nil {
@@ -70,7 +67,7 @@ func (c *Catalog) detachPartition(parent *Table, name QName, entry Unmodelled) e
 	}
 	t.Parent = nil
 	t.Bound = nil
-	t.Partial = true
+	t.Incomplete = true
 	c.relink()
 	entry.Object = "detached from " + parent.String()
 	c.list(t, entry)

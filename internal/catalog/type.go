@@ -20,11 +20,10 @@ type Type struct {
 	QName
 	Kind          TypeKind
 	Comment       string
-	Values        []string // enum only
+	Values        []string
 	ValueComments map[string]string
-	Fields        []*Column // composite only
+	Fields        []*Column
 
-	// The rest is for domains.
 	Base    TypeRef
 	NotNull bool
 	Default *Expr
@@ -33,8 +32,8 @@ type Type struct {
 
 type TypeRef struct {
 	Name  QName
-	Type  *Type  // nil for a built-in type and for one that no migration defines
-	Mods  string // such as (10,2)
+	Type  *Type
+	Mods  string
 	Array bool
 }
 
@@ -57,7 +56,6 @@ func (c *Catalog) resolve(ref TypeRef) TypeRef {
 	return ref
 }
 
-// renameType returns errNotModelled if an expression still has the old name.
 func (c *Catalog) renameType(t *Type, to QName) error {
 	if to == t.QName {
 		return nil
@@ -70,7 +68,7 @@ func (c *Catalog) renameType(t *Type, to QName) error {
 	}
 	from := t.Name
 	t.QName = to
-	return c.checkMentions(from)
+	return c.errIfMentioned(from)
 }
 
 func (t *Type) addValue(value, where, neighbor string) error {
@@ -95,8 +93,6 @@ func noValueError(t *Type, value string) error {
 	return fmt.Errorf("%s has no value '%s'", t, value)
 }
 
-// renameValue also changes the defaults of the columns with this type. It returns errNotModelled
-// if another expression has the old value, which can be a value of this type or any other text.
 func (c *Catalog) renameValue(t *Type, from, to string) error {
 	at := slices.Index(t.Values, from)
 	if at < 0 {
@@ -125,7 +121,7 @@ func (c *Catalog) renameValue(t *Type, from, to string) error {
 	for _, domain := range c.Types {
 		rename(domain.Base, domain.Default)
 	}
-	return c.checkMentions(escape(from))
+	return c.errIfMentioned(escape(from))
 }
 
 func (t *Type) findField(name string) *Column {
@@ -153,7 +149,7 @@ func (c *Catalog) renameField(t *Type, from, to string) error {
 		return fmt.Errorf("attribute %q already exists in %s", to, t)
 	}
 	field.Name = to
-	return c.checkMentions(from)
+	return c.errIfMentioned(from)
 }
 
 func (c *Catalog) addDomainCheck(t *Type, name string, check []lexer.Token) *Constraint {
@@ -167,14 +163,14 @@ func (c *Catalog) addDomainCheck(t *Type, name string, check []lexer.Token) *Con
 	return con
 }
 
-// domainCheck returns errNotModelled if the name can be that of a NOT NULL or of something listed.
 func (c *Catalog) domainCheck(t *Type, name string) (*Constraint, error) {
 	for _, con := range t.Checks {
 		if con.Name == name {
 			return con, nil
 		}
 	}
-	if t.NotNull || slices.ContainsFunc(c.Unmodelled, func(u Unmodelled) bool { return u.Type == t }) {
+	mayNameNotNull := t.NotNull
+	if mayNameNotNull || slices.ContainsFunc(c.Unmodelled, func(u Unmodelled) bool { return u.Type == t }) {
 		return nil, errNotModelled
 	}
 	return nil, fmt.Errorf("constraint %q does not exist on %s", name, t)

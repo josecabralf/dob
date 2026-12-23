@@ -1,4 +1,3 @@
-// Package migrations finds the migration files and applies them to a catalog.
 package migrations
 
 import (
@@ -13,13 +12,11 @@ import (
 	"github.com/josecabralf/dob/internal/catalog"
 )
 
-// Dir is a migration directory with the names of the SQL files read from it.
 type Dir struct {
 	Path  string
 	Files []string
 }
 
-// sections holds the comments that start the forward and the rollback part of a migration.
 var sections = []struct{ up, down string }{
 	{"-- +goose up", "-- +goose down"},
 	{"-- +migrate up", "-- +migrate down"},
@@ -29,7 +26,6 @@ var sections = []struct{ up, down string }{
 
 var goMigration = regexp.MustCompile(`^[0-9]+_.*\.go$`)
 
-// ReadDirs applies the migrations in dirs to an empty catalog, one directory after the other.
 func ReadDirs(paths []string) (*catalog.Catalog, []Dir, error) {
 	c := &catalog.Catalog{}
 	var dirs []Dir
@@ -62,7 +58,7 @@ func readDir(c *catalog.Catalog, path string) (Dir, error) {
 		if err != nil {
 			return Dir{}, err
 		}
-		if err := c.Fold(file, ForwardPart(string(src))); err != nil {
+		if err := c.Fold(file, BlankRollback(string(src))); err != nil {
 			return Dir{}, err
 		}
 		dir.Files = append(dir.Files, name)
@@ -70,7 +66,6 @@ func readDir(c *catalog.Catalog, path string) (Dir, error) {
 	return dir, nil
 }
 
-// Files returns the names of the migrations in a directory, in the order to apply them.
 func Files(path string) ([]string, error) {
 	entries, err := os.ReadDir(path)
 	if err != nil {
@@ -89,7 +84,6 @@ func Files(path string) ([]string, error) {
 	return names, nil
 }
 
-// compareVersions orders file names by leading number, then by name. Names without a number come last.
 func compareVersions(a, b string) int {
 	version := func(name string) string { return name[:len(name)-len(strings.TrimLeft(name, "0123456789"))] }
 	va, vb := version(a), version(b)
@@ -100,12 +94,10 @@ func compareVersions(a, b string) int {
 	return cmp.Or(cmp.Compare(len(va), len(vb)), cmp.Compare(va, vb), cmp.Compare(a, b))
 }
 
-// ForwardPart blanks the rollback part and keeps the line numbers.
-func ForwardPart(src string) string {
+func BlankRollback(src string) string {
 	lines := strings.Split(strings.TrimPrefix(src, "\ufeff"), "\n")
 	down := false
 	for i, line := range lines {
-		// The tools accept any case and spacing in these comments.
 		line = strings.ToLower(strings.Join(strings.Fields(line), " "))
 		for _, s := range sections {
 			switch {

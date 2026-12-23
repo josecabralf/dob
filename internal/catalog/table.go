@@ -11,16 +11,14 @@ import (
 
 type Table struct {
 	QName
-	Comment     string
-	Partial     bool // it has columns that dob could not read
-	Columns     []*Column
-	Constraints []*Constraint
-	Indexes     []*Index
-	Relations   []*Constraint // foreign keys that only the config knows
-	Partition   *Partition    // nil unless partitioned
+	Comment        string
+	Incomplete     bool
+	Columns        []*Column
+	Constraints    []*Constraint
+	Indexes        []*Index
+	UnenforcedRefs []*Constraint
+	Partition      *Partition
 
-	// A partition has the columns, constraints, and indexes of its parent.
-	// Its own lists are empty.
 	Parent *Table
 	Bound  *Expr
 }
@@ -47,7 +45,6 @@ func columnExistsError(t *Table, name string) error {
 	return fmt.Errorf("column %q already exists in %s", name, t)
 }
 
-// root returns the table that holds the columns of t.
 func (t *Table) root() *Table {
 	for t.Parent != nil {
 		t = t.Parent
@@ -64,12 +61,11 @@ func (t *Table) findColumn(name string) *Column {
 	return nil
 }
 
-// columns returns the columns that a statement names.
 func (t *Table) columns(names []string) ([]*Column, error) {
 	var columns []*Column
 	for _, name := range names {
 		col := t.findColumn(name)
-		if col == nil && t.root().Partial {
+		if col == nil && t.root().Incomplete {
 			return nil, errNotModelled
 		}
 		if col == nil {
@@ -88,17 +84,15 @@ func columnNames(columns []*Column) []string {
 	return names
 }
 
-// addTable adds the parts of a table in an order in which each part finds the ones it needs.
-// Postgres creates checks before keys, which decides who gets a generated name first.
 func (c *Catalog) addTable(def tableDef) error {
 	if err := c.claim(def.name); err != nil {
 		return err
 	}
-	t := &Table{QName: def.name, Comment: def.comment, Partial: def.partial}
+	t := &Table{QName: def.name, Comment: def.comment, Incomplete: def.incomplete}
 	c.Tables = append(c.Tables, t)
 	c.list(t, def.listed...)
 	for _, d := range def.columns {
-		if err := c.addColumn(t, d); err != nil {
+		if err := c.addColumnWithoutGenerated(t, d); err != nil {
 			return err
 		}
 	}
@@ -117,8 +111,7 @@ func (c *Catalog) addTable(def tableDef) error {
 	return nil
 }
 
-// addColumn leaves out the generated expression, which can use a later column.
-func (c *Catalog) addColumn(t *Table, def columnDef) error {
+func (c *Catalog) addColumnWithoutGenerated(t *Table, def columnDef) error {
 	if t.findColumn(def.name) != nil {
 		return columnExistsError(t, def.name)
 	}
@@ -194,7 +187,7 @@ func (t *Table) renameColumn(from, to string) error {
 
 func (c *Catalog) renameTable(t *Table, to QName) error {
 	if to == t.QName {
-		return nil // SET SCHEMA to the schema that it is in
+		return nil
 	}
 	if err := c.claim(to); err != nil {
 		return err
@@ -214,7 +207,6 @@ func (c *Catalog) renameTable(t *Table, to QName) error {
 	return nil
 }
 
-// Facts describes the column without its name and type.
 func (col *Column) Facts() []string {
 	var facts []string
 	if !col.NotNull {
@@ -232,7 +224,6 @@ func (col *Column) Facts() []string {
 	return facts
 }
 
-// QuoteNames writes a list of columns as SQL needs it.
 func QuoteNames(columns []*Column) string {
 	var names []string
 	for _, col := range columns {

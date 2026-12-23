@@ -90,11 +90,11 @@ func TestLexComments(t *testing.T) {
 			var got []string
 			for _, token := range tokens {
 				comments := ""
-				if token.Above != "" {
-					comments += " above[" + token.Above + "]"
+				if token.CommentAbove != "" {
+					comments += " above[" + token.CommentAbove + "]"
 				}
-				if token.Trail != "" {
-					comments += " trail[" + token.Trail + "]"
+				if token.CommentAfter != "" {
+					comments += " trail[" + token.CommentAfter + "]"
 				}
 				if comments != "" {
 					got = append(got, token.Text+comments)
@@ -138,7 +138,7 @@ func TestStatements(t *testing.T) {
 		t.Fatalf("got %s, want %s", strings.Join(got, "|"), want)
 	}
 	rule := statements[1]
-	if trail := rule[len(rule)-1].Trail; trail != "why" {
+	if trail := rule[len(rule)-1].CommentAfter; trail != "why" {
 		t.Errorf("comment after the semicolon: got %q, want it on the last token", trail)
 	}
 }

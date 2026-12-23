@@ -9,7 +9,6 @@ var reserved = WordSet(`all analyse analyze and any array as asc asymmetric both
 	returning select session_user some symmetric system_user table then to trailing true union unique user using
 	variadic when where window with`)
 
-// WordSet returns the words that the text consists of.
 func WordSet(words string) map[string]bool {
 	set := map[string]bool{}
 	for _, word := range strings.Fields(words) {
@@ -18,7 +17,6 @@ func WordSet(words string) map[string]bool {
 	return set
 }
 
-// QuoteName writes a name as SQL needs it.
 func QuoteName(name string) string {
 	plain := name != "" && !isDigit(name[0]) && !reserved[name] && name == foldCase(name) &&
 		spanEnd(name, func(c byte) bool { return isLetter(c) || isDigit(c) }) == len(name)

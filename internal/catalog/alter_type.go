@@ -13,7 +13,6 @@ func alterType(c *Catalog, p *parser) error {
 	}
 	t := c.findType(name)
 	if t == nil {
-		// An extension or a DO block can have created it.
 		return alterListed(c, p, name)
 	}
 	read := func() ([]action, error) { return p.typeAction(c, t) }
@@ -125,7 +124,6 @@ func (p *parser) typeAction(c *Catalog, t *Type) ([]action, error) {
 	return p.renameTypeAction(c, t)
 }
 
-// fieldType reads the type of an attribute, and lists the action if it has a collation too.
 func (p *parser) fieldType(pass pass, apply func(TypeRef) error) ([]action, error) {
 	typ, err := p.typ()
 	if err != nil {

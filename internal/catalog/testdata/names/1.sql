@@ -24,11 +24,9 @@ CREATE TABLE clash (
 CREATE INDEX ON clash (c);
 CREATE INDEX ON clash (c);
 
--- Another schema has its own names.
 CREATE TABLE other.clash (id int PRIMARY KEY, a int UNIQUE REFERENCES public.taken, b int CHECK (b > 0));
 CREATE INDEX ON other.clash (a);
 
--- Shortening.
 CREATE TABLE a_table_with_quite_a_long_name_for_testing (
     another_rather_long_column_name_here int REFERENCES taken UNIQUE CHECK (another_rather_long_column_name_here > 0),
     this_column_name_is_longer_than_the_sixty_three_bytes_that_postgres_keeps int UNIQUE
@@ -37,7 +35,6 @@ CREATE TABLE ñandúes_con_un_nombre_larguísimo_para_probar_el_corte (
     ñandúes_con_un_nombre_larguísimo_para_probar_el_corte int UNIQUE
 );
 
--- Names of index expressions.
 CREATE TABLE expr (a int, b text, c jsonb, at timestamptz, "Odd" text, "case" text);
 CREATE INDEX ON expr ((a + 1), (a + 2), lower(b), b);
 CREATE INDEX ON expr (((c ->> 'x')::int), ((c ->> 'y')::text), (b::varchar(3)), a);

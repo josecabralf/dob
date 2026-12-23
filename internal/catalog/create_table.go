@@ -4,15 +4,13 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// Definitions hold the names that a statement uses. The catalog resolves them.
-
 type tableDef struct {
 	name         QName
 	comment      string
-	partial      bool
+	incomplete   bool
 	columns      []columnDef
 	constraints  []constraintDef
-	strategy     string // of partitioning
+	strategy     string
 	partitionKey []lexer.Token
 	listed       []Unmodelled
 }
@@ -34,23 +32,21 @@ type constraintDef struct {
 	name               string
 	comment            string
 	columns            []string
-	ofColumn           bool   // it is part of a column definition
-	index              string // the index that becomes the key
+	ofColumn           bool
+	usingIndex         string
 	include            []string
 	refTable           QName
 	refColumns         []string
 	onDelete, onUpdate string
 	check              []lexer.Token
-	listed             []Unmodelled // clauses without a place in the output
-	source             Unmodelled   // the entry that lists the whole constraint
+	listed             []Unmodelled
+	asUnmodelled       Unmodelled
 }
 
-// tableConstraints are the words that start a constraint, not a column, in CREATE TABLE.
-var tableConstraints = []string{
+var constraintStarts = []string{
 	"constraint", "primary key", "unique", "check", "foreign key", "exclude (", "exclude using",
 }
 
-// listedClauses change what a constraint accepts but have no place in the output.
 var listedClauses = []string{
 	"nulls not distinct",
 	"deferrable initially deferred",
@@ -64,10 +60,8 @@ var listedClauses = []string{
 	"match partial",
 }
 
-// defaultClauses say what Postgres does without them.
 var defaultClauses = []string{"nulls distinct", "not deferrable", "initially immediate", "enforced", "match simple"}
 
-// afterDefault are the words that can follow the expression of a DEFAULT.
 var afterDefault = []string{
 	"constraint", "not", "null", "check", "default", "generated", "unique", "primary", "references",
 	"deferrable", "initially", "collate",
@@ -86,8 +80,7 @@ func createTable(c *Catalog, p *parser) error {
 	if ifNotExists && c.hasRelation(name) {
 		return nil
 	}
-	if ifNotExists && c.isListed(name) {
-		// Nothing here knows whether the listed relation still exists.
+	if mayStillExist := c.isListed(name); ifNotExists && mayStillExist {
 		return errNotModelled
 	}
 	if p.accept("partition of") {
@@ -96,7 +89,6 @@ func createTable(c *Catalog, p *parser) error {
 	return c.addTable(p.table(name))
 }
 
-// table reads a table definition. It lists the parts that it cannot read and goes on after them.
 func (p *parser) table(name QName) tableDef {
 	def := tableDef{name: name}
 	open := p.pos
@@ -121,7 +113,7 @@ func (p *parser) table(name QName) tableDef {
 		case p.accept("without oids"), p.storage("using", "tablespace"):
 		default:
 			// OF, INHERITS, and AS add columns.
-			def.partial = true
+			def.incomplete = true
 			def.listed = append(def.listed, p.entry(excerpt(p.tokens[p.pos:])))
 			return def
 		}
@@ -131,10 +123,10 @@ func (p *parser) table(name QName) tableDef {
 
 func (p *parser) tableElement(def *tableDef) {
 	start := p.pos
-	if p.atAny(tableConstraints...) {
+	if p.atAny(constraintStarts...) {
 		con, err := p.constraint("")
 		if err == nil && p.atElementEnd() {
-			con.comment = p.comment(start)
+			con.comment = p.elementComment(start)
 			def.constraints = append(def.constraints, con)
 			return
 		}
@@ -145,7 +137,7 @@ func (p *parser) tableElement(def *tableDef) {
 	if !p.at("like") {
 		col, err := p.column()
 		if err == nil && p.atElementEnd() {
-			col.comment = p.comment(start)
+			col.comment = p.elementComment(start)
 			def.columns = append(def.columns, col)
 			def.constraints = append(def.constraints, col.constraints...)
 			return
@@ -153,10 +145,9 @@ func (p *parser) tableElement(def *tableDef) {
 		p.pos = start
 	}
 	def.listed = append(def.listed, p.unread())
-	def.partial = true
+	def.incomplete = true
 }
 
-// unread moves past the rest of a list element and returns the entry for it.
 func (p *parser) unread() Unmodelled {
 	start := p.pos
 	entry := p.entry("")
@@ -166,7 +157,6 @@ func (p *parser) unread() Unmodelled {
 	return entry
 }
 
-// unreadConstraint is unread for a constraint. Its name is "" if Postgres generates one.
 func (p *parser) unreadConstraint() Unmodelled {
 	name := ""
 	if p.at("constraint") && p.pos+1 < len(p.tokens) {
@@ -238,7 +228,6 @@ func createPartition(c *Catalog, p *parser, name QName) error {
 	return nil
 }
 
-// bound reads which rows a partition holds, without FOR VALUES.
 func (p *parser) bound() ([]lexer.Token, error) {
 	start := p.pos
 	if p.accept("default") {
@@ -346,10 +335,9 @@ func (p *parser) columnOption(def *columnDef) error {
 	return nil
 }
 
-// constraint reads a constraint of a table, or of one column if column is not "".
 func (p *parser) constraint(column string) (constraintDef, error) {
 	start := p.pos
-	def := constraintDef{source: p.entry(""), ofColumn: column != ""}
+	def := constraintDef{asUnmodelled: p.entry(""), ofColumn: column != ""}
 	fail := func(err error) (constraintDef, error) { return constraintDef{}, err }
 	var err error
 	if p.accept("constraint") {
@@ -378,7 +366,7 @@ func (p *parser) constraint(column string) (constraintDef, error) {
 	case column != "":
 		def.columns = []string{column}
 	case p.accept("using index"):
-		if def.index, err = p.name(); err != nil {
+		if def.usingIndex, err = p.name(); err != nil {
 			return fail(err)
 		}
 	default:
@@ -403,11 +391,10 @@ func (p *parser) constraint(column string) (constraintDef, error) {
 	}
 	for p.constraintClause(&def) || p.storage("using index tablespace") {
 	}
-	def.source.Object = excerpt(p.tokens[start:p.pos])
+	def.asUnmodelled.Object = excerpt(p.tokens[start:p.pos])
 	return def, nil
 }
 
-// constraintClause moves past one clause that dob lists or that only states the default.
 func (p *parser) constraintClause(def *constraintDef) bool {
 	entry := p.entry("")
 	if clause := p.acceptAny(listedClauses...); clause != "" {

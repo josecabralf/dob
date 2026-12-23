@@ -1,4 +1,3 @@
-// Package mermaid renders a catalog as an entity-relationship diagram.
 package mermaid
 
 import (
@@ -32,7 +31,6 @@ func BlockSize(output string) int {
 	return len(utf16.Encode([]rune(block)))
 }
 
-// diagram collects the lines of the output.
 type diagram struct {
 	strings.Builder
 }
@@ -46,7 +44,6 @@ func (d *diagram) line(format string, args ...any) {
 	d.WriteByte('\n')
 }
 
-// Render writes the catalog as a Markdown file with one mermaid block.
 func Render(w io.Writer, c *catalog.Catalog, dirs []migrations.Dir) error {
 	d := &diagram{}
 	d.WriteString(blockStart + "erDiagram\n")
@@ -106,7 +103,6 @@ func (d *diagram) header(c *catalog.Catalog, dirs []migrations.Dir) {
 	}
 }
 
-// note puts a comment behind what it explains.
 func note(comment string) string {
 	if comment == "" {
 		return ""
@@ -114,7 +110,6 @@ func note(comment string) string {
 	return " -- " + comment
 }
 
-// typeComment has the comments of the values and attributes too, each after the name.
 func typeComment(t *catalog.Type) string {
 	var parts []string
 	add := func(name, comment string) {
@@ -179,17 +174,16 @@ func (d *diagram) table(c *catalog.Catalog, t *catalog.Table) {
 			d.relationship(t, con, "--", con.Ref.Actions())
 		}
 	}
-	for _, con := range t.Relations {
+	for _, con := range t.UnenforcedRefs {
 		d.relationship(t, con, "..", ", not enforced")
 	}
 }
 
-// notes writes what does not fit in the table's own block.
 func (d *diagram) notes(c *catalog.Catalog, t *catalog.Table) {
 	if t.Comment != "" {
 		d.line("%%%% %s: %s", t, t.Comment)
 	}
-	if t.Partial {
+	if t.Incomplete {
 		d.line(`%%%%   incomplete, see "Not modelled"`)
 	}
 	if entityName(t) != t.String() {
@@ -200,9 +194,9 @@ func (d *diagram) notes(c *catalog.Catalog, t *catalog.Table) {
 			d.line("%%%%   %s: %s", col.Name, col.Comment)
 		}
 	}
-	// The table's own block shows the other constraints and indexes, but not their comments.
 	for _, con := range t.Constraints {
-		if con.Kind == catalog.Check || con.Kind == catalog.Unique && len(con.Columns) > 1 || con.Comment != "" {
+		shownInEntity := con.Kind != catalog.Check && (con.Kind != catalog.Unique || len(con.Columns) == 1)
+		if !shownInEntity || con.Comment != "" {
 			d.line("%%%%   %s%s", con, note(con.Comment))
 		}
 	}
@@ -281,7 +275,6 @@ var rejectedInWord = regexp.MustCompile(`[^A-Za-z0-9_()\[\]-]`)
 
 var brokenWord = regexp.MustCompile(`^(?i:[^a-z_]|(pk|fk|uk)$)`)
 
-// attributeWord changes a column name or type to one that mermaid can read.
 func attributeWord(text string) string {
 	text = rejectedInWord.ReplaceAllString(text, "_")
 	if brokenWord.MatchString(text) {

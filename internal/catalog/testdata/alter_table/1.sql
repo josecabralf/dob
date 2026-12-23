@@ -1,4 +1,4 @@
--- Every index and constraint that uses x goes away with it.
+
 CREATE TABLE used (
     x int, y int, z int, w int,
     double int GENERATED ALWAYS AS (x * 2) STORED,
@@ -20,7 +20,7 @@ CREATE TABLE uses (
 );
 ALTER TABLE used DROP COLUMN x CASCADE;
 
--- Names that nobody wrote.
+
 CREATE TABLE before (id int PRIMARY KEY, a int UNIQUE CHECK (a > 0), b int REFERENCES before);
 ALTER TABLE before RENAME TO after;
 ALTER TABLE after RENAME COLUMN a TO b2;
@@ -46,7 +46,7 @@ ALTER TABLE passes
     DROP COLUMN a,
     DROP CONSTRAINT passes_b_key;
 
--- Column properties.
+
 CREATE TABLE props (
     a serial, b serial, c int, d int NOT NULL, e int GENERATED ALWAYS AS IDENTITY, f int GENERATED ALWAYS AS (c * 2) STORED,
     g int GENERATED ALWAYS AS (c * 3) STORED, h int NOT NULL, i text, j varchar(3)[]
@@ -67,7 +67,7 @@ ALTER TABLE props ALTER e DROP IDENTITY, ALTER a DROP IDENTITY IF EXISTS, ALTER 
 ALTER TABLE props RENAME c TO "C";
 ALTER TABLE props DROP COLUMN "C" CASCADE;
 
--- An index becomes a key.
+
 CREATE TABLE keyed (id int, a int, b int, c int);
 CREATE UNIQUE INDEX keyed_id ON keyed (id);
 CREATE UNIQUE INDEX keyed_a ON keyed (a) INCLUDE (b);
@@ -79,7 +79,7 @@ ALTER TABLE keyed DROP CONSTRAINT really_gone, DROP CONSTRAINT keyed_c_b;
 ALTER TABLE keyed DROP CONSTRAINT keyed_b_excl;
 ALTER TABLE keyed DROP COLUMN b;
 
--- A schema change keeps the names free in the old schema.
+
 CREATE SCHEMA s;
 CREATE TABLE moved (id int PRIMARY KEY, a int CHECK (a > 0));
 CREATE INDEX moved_a ON moved (a);
@@ -89,7 +89,7 @@ ALTER TABLE s.moved RENAME TO moved_again;
 CREATE TABLE moved (id int PRIMARY KEY);
 CREATE INDEX moved_a ON moved (id);
 
--- Listed relations.
+
 CREATE VIEW v AS SELECT 1 AS one;
 ALTER TABLE v RENAME TO w;
 CREATE TABLE v (id int);

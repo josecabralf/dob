@@ -10,8 +10,8 @@ type Index struct {
 	Comment    string
 	Unique     bool
 	Method     string
-	Columns    []*Column // nil in place of an expression
-	Definition *Expr     // the column list and what follows it, up to WHERE
+	Columns    []*Column
+	Definition *Expr
 	Where      *Expr
 }
 
@@ -20,7 +20,7 @@ func (c *Catalog) addIndex(t *Table, def indexDef) error {
 	index := &Index{Name: def.name, Comment: def.comment, Unique: def.unique, Method: def.method, Definition: definition}
 	for _, key := range def.keys {
 		var col *Column
-		if key.column != "" {
+		if !key.isExpression() {
 			columns, err := t.columns([]string{key.column})
 			if err != nil {
 				return err
@@ -82,19 +82,22 @@ func (c *Catalog) dropIndex(name QName, ifExists, cascade bool) error {
 	return ignoreIf(ifExists, fmt.Errorf("index %s does not exist", name))
 }
 
-// hasUnknownIndex tells whether a schema can have an index that the catalog does not know.
 func (c *Catalog) hasUnknownIndex(schema string) bool {
 	return slices.ContainsFunc(c.Tables, func(t *Table) bool {
-		return t.Schema == schema && (t.Partial || t.Parent != nil)
+		return t.Schema == schema && (t.Incomplete || t.Parent != nil)
 	}) || slices.ContainsFunc(c.Unmodelled, func(u Unmodelled) bool {
 		return u.Table != nil && u.Table.Schema == schema && u.Kind == "constraint"
 	})
 }
 
-// IsPlainUnique tells whether the UK mark on a column says all there is to say about the index.
+func (index *Index) hasExpression() bool {
+	return slices.Contains(index.Columns, nil)
+}
+
 func (index *Index) IsPlainUnique() bool {
-	const oneColumn = 3 // with its parentheses
-	return index.Unique && index.Where == nil && index.Columns[0] != nil && len(index.Definition.tokens) == oneColumn
+	const oneColumnInParentheses = 3
+	return index.Unique && index.Where == nil && !index.hasExpression() &&
+		len(index.Definition.tokens) == oneColumnInParentheses
 }
 
 func (index *Index) String() string {

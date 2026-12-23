@@ -8,10 +8,9 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// Expr is SQL to print as the migration wrote it, except for the current names of columns.
 type Expr struct {
 	tokens []lexer.Token
-	refs   map[int]*Column // token index to column
+	refs   map[int]*Column
 }
 
 func (e *Expr) relinked(t *Table) *Expr {
@@ -25,7 +24,6 @@ func (e *Expr) relinked(t *Table) *Expr {
 	return &Expr{tokens: e.tokens, refs: refs}
 }
 
-// newExpr returns nil if there are no tokens.
 func newExpr(tokens []lexer.Token, t *Table) *Expr {
 	if tokens == nil {
 		return nil
@@ -68,7 +66,6 @@ func (e *Expr) bind(t *Table, from, to int) {
 	}
 }
 
-// dropQualifier empties the tokens of the table name before the column at i.
 func (e *Expr) dropQualifier(t *Table, i int) {
 	start := i - 2
 	if start >= 2 && e.tokens[start-1].Is(".") && e.tokens[start-2].Text == t.Schema {
@@ -83,7 +80,6 @@ func (e *Expr) uses(col *Column) bool {
 	return e != nil && slices.Contains(e.columns(), col)
 }
 
-// columns returns the columns that the expression uses, in order of first use.
 func (e *Expr) columns() []*Column {
 	var columns []*Column
 	for i := range e.tokens {

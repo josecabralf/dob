@@ -7,11 +7,10 @@ import (
 	"slices"
 )
 
-// action is one change of an ALTER statement.
 type action struct {
 	pass  pass
 	apply func() error
-	entry Unmodelled // lists the action if apply returns errNotModelled
+	entry Unmodelled
 }
 
 // pass orders the actions of one statement. Postgres does not run them in the order written:
@@ -41,7 +40,6 @@ func ignoreIf(ifExists bool, err error) error {
 	return err
 }
 
-// actions reads the list of actions of a statement. One that read does not understand is only listed.
 func (p *parser) actions(read func() ([]action, error)) ([]action, error) {
 	var actions []action
 	for {
@@ -87,7 +85,6 @@ func runActions(actions []action, list func(Unmodelled)) error {
 	return nil
 }
 
-// alterListed follows the name of a relation that the catalog leaves out.
 func alterListed(c *Catalog, p *parser, name QName) error {
 	name = c.listedName(name)
 	to := name
@@ -106,18 +103,17 @@ func alterListed(c *Catalog, p *parser, name QName) error {
 	for i := range c.Unmodelled {
 		if u := &c.Unmodelled[i]; u.isRelation(name) {
 			u.Name = to
-		} else if u.On == name {
-			u.On = to
+		} else if u.ListedOwner == name {
+			u.ListedOwner = to
 		}
 	}
-	return c.checkMentions(name.Name)
+	return c.errIfMentioned(name.Name)
 }
 
 func (p *parser) cascade() bool {
 	return p.acceptAny("cascade", "restrict") == "cascade"
 }
 
-// rename reads the old and the new name.
 func (p *parser) rename() (from, to string, err error) {
 	if from, err = p.name(); err != nil {
 		return "", "", err
@@ -129,13 +125,12 @@ func (p *parser) rename() (from, to string, err error) {
 	return from, to, err
 }
 
-// actionComment returns the comments on what the action from the token start adds. A comment above
-// the statement counts too if there is no other action.
 func (p *parser) actionComment(start int) string {
-	if p.done() && !p.tokens[start-1].Is(",") {
+	isOnlyAction := p.done() && !p.tokens[start-1].Is(",")
+	if isOnlyAction {
 		start = 0
 	}
-	return p.comment(start)
+	return p.elementComment(start)
 }
 
 func alterRelation(c *Catalog, p *parser) error {

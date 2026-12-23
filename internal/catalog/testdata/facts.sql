@@ -1,4 +1,3 @@
--- Describe a schema with one line for each column, constraint, index, and type.
 -- A partition repeats the constraints and indexes of its parent, so only its columns count.
 CREATE TEMP VIEW schemas AS
 SELECT oid, nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema';

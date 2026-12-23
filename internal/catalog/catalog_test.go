@@ -11,7 +11,6 @@ import (
 	"github.com/josecabralf/dob/internal/lexer"
 )
 
-// foldSQL folds one file and describes the catalog, with what is not modelled at the end.
 func foldSQL(t *testing.T, sql string) []string {
 	t.Helper()
 	c := &catalog.Catalog{}
@@ -401,8 +400,7 @@ func TestFoldErrors(t *testing.T) {
 	}
 }
 
-// A statement can end anywhere, for example in a file for another database.
-func TestCutStatements(t *testing.T) {
+func TestCutStatementsDoNotPanic(t *testing.T) {
 	files, err := filepath.Glob("testdata/*/*.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -419,7 +417,7 @@ func TestCutStatements(t *testing.T) {
 		c := &catalog.Catalog{}
 		for _, stmt := range lexer.Statements(tokens) {
 			for n := 1; n <= len(stmt); n++ {
-				c.Apply(file, stmt[:n:n]) // must not panic
+				c.Apply(file, stmt[:n:n])
 			}
 		}
 	}

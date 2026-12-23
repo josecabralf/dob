@@ -1,4 +1,3 @@
-// Package cmd is the command line of dob.
 package cmd
 
 import (
@@ -24,7 +23,6 @@ It reads the migration directories that the config file names, or the ones
 given as arguments, in the order given.
 `
 
-// Do returns the exit code.
 func Do(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("dob", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -47,12 +45,11 @@ func Do(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// generate renders the whole diagram before it writes, so an error leaves the previous file as it was.
 func generate(configPath string, args []string, stdout, stderr io.Writer) error {
 	cfg := config.Config{Migrations: args}
 	if len(args) == 0 {
 		var err error
-		if cfg, err = config.Read(configPath); err != nil {
+		if cfg, err = config.ReadAndEnterDir(configPath); err != nil {
 			return err
 		}
 	}

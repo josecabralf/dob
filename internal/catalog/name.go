@@ -12,10 +12,10 @@ import (
 func (c *Catalog) indexName(t *Table, def indexDef) string {
 	var names []string
 	for _, key := range def.keys {
-		if key.column != "" {
-			names = append(names, key.column)
-		} else {
+		if key.isExpression() {
 			names = append(names, expressionName(def.definition[key.from:key.to]))
+		} else {
+			names = append(names, key.column)
 		}
 	}
 	return freeName(t.Name, strings.Join(distinctNames(names), "_"), "idx", func(name string) bool {
@@ -60,7 +60,6 @@ func (c *Catalog) hasConstraint(name QName) bool {
 	return false
 }
 
-// freeName builds first_second_label, and numbers the label until the name is free.
 func freeName(first, second, label string, taken func(string) bool) string {
 	name := shortenedName(first, second, label)
 	for n := 1; taken(name); n++ {
@@ -69,7 +68,6 @@ func freeName(first, second, label string, taken func(string) bool) string {
 	return name
 }
 
-// shortenedName takes bytes from the longer of the first two parts until the name fits.
 func shortenedName(first, second, label string) string {
 	if second != "" {
 		label = "_" + label
@@ -86,7 +84,6 @@ func shortenedName(first, second, label string) string {
 	return lexer.Clip(first, a) + "_" + lexer.Clip(second, b) + label
 }
 
-// distinctNames numbers the repeated names of index columns.
 func distinctNames(names []string) []string {
 	var out []string
 	for _, name := range names {
