@@ -44,6 +44,18 @@ func TestLexText(t *testing.T) {
 	}
 }
 
+func TestStringValue(t *testing.T) {
+	const sql = `E'\x41\u0042\103 \uD83D\uDE00 \n\'\q'`
+	tokens, err := Lex(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, isString := tokens[0].StringValue()
+	if want := "ABC 😀 \n'q"; !isString || got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestLexPosition(t *testing.T) {
 	tokens, err := Lex("a\n'x\ny' b(\r\n c")
 	if err != nil {

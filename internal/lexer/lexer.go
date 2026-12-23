@@ -2,8 +2,10 @@ package lexer
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -320,29 +322,32 @@ func (t Token) StringValue() (string, bool) {
 	return "", false
 }
 
+var escapeSequence = regexp.MustCompile(
+	`(?s)''|\\(u[dD][89abAB][[:xdigit:]]{2}\\u[dD][c-fC-F][[:xdigit:]]{2}|u[[:xdigit:]]{4}|U[[:xdigit:]]{8}|x[[:xdigit:]]{1,2}|[0-7]{1,3}|.)`)
+
+var controlEscapes = map[string]string{"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
 func unescape(s string) string {
-	var b strings.Builder
-	for s != "" {
-		if strings.HasPrefix(s, "''") {
-			b.WriteByte('\'')
-			s = s[2:]
-			continue
+	return escapeSequence.ReplaceAllStringFunc(s, func(sequence string) string {
+		escape := sequence[1:]
+		number := func(digits string, base int) rune {
+			n, _ := strconv.ParseUint(digits, base, 32)
+			return rune(n)
 		}
-		value, multibyte, tail, err := strconv.UnquoteChar(s, '\'')
-		switch {
-		case err != nil:
-			// Postgres takes the character after an unknown escape as it is.
-			s = strings.TrimPrefix(s, `\`)
-			_, size := utf8.DecodeRuneInString(s)
-			b.WriteString(s[:size])
-			s = s[size:]
-			continue
-		case multibyte:
-			b.WriteRune(value)
-		default:
-			b.WriteByte(byte(value))
+		switch kind := escape[0]; {
+		case controlEscapes[escape] != "":
+			return controlEscapes[escape]
+		case kind >= '0' && kind <= '7':
+			return string([]byte{byte(number(escape, 8))})
+		case len(escape) == 1:
+			return escape
+		case kind == 'x':
+			return string([]byte{byte(number(escape[1:], 16))})
+		case len(escape) == len(`uD83D\uDE00`):
+			return string(utf16.DecodeRune(number(escape[1:5], 16), number(escape[7:], 16)))
+		case kind == 'u', kind == 'U':
+			return string(number(escape[1:], 16))
 		}
-		s = tail
-	}
-	return b.String()
+		return escape
+	})
 }
