@@ -11,15 +11,7 @@ import (
 
 func tableLines(t *testing.T, sql string) string {
 	t.Helper()
-	c := &catalog.Catalog{}
-	if err := c.Fold("1.sql", sql); err != nil {
-		t.Fatal(err)
-	}
-	var out strings.Builder
-	if err := Render(&out, c, nil); err != nil {
-		t.Fatal(err)
-	}
-	_, tables, _ := strings.Cut(out.String(), "\n\n")
+	_, tables, _ := strings.Cut(render(t, sql, nil, nil), "\n\n")
 	return strings.TrimSuffix(tables, "```\n")
 }
 

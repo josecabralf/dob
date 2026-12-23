@@ -50,10 +50,25 @@ var startPostgres = sync.OnceValue(func() error {
 	return fmt.Errorf("postgres is not ready after 30 seconds")
 })
 
+func needPostgres(t *testing.T) {
+	t.Helper()
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		t.Skip("docker is not available")
+	}
+	if err := startPostgres(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func psqlCommand(database string) *exec.Cmd {
+	return exec.Command("docker", "exec", "--interactive", container, "psql", "--username=postgres",
+		"--dbname="+database, "--quiet", "--no-align", "--tuples-only")
+}
+
 func psql(t *testing.T, database, input string) string {
 	t.Helper()
-	cmd := exec.Command("docker", "exec", "--interactive", container, "psql", "--username=postgres",
-		"--dbname="+database, "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1")
+	cmd := psqlCommand(database)
+	cmd.Args = append(cmd.Args, "--set=ON_ERROR_STOP=1")
 	cmd.Stdin = strings.NewReader(input)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -66,12 +81,7 @@ func psql(t *testing.T, database, input string) string {
 
 func postgresFacts(t *testing.T, database string, dirs []migrations.Dir) []string {
 	t.Helper()
-	if err := exec.Command("docker", "info").Run(); err != nil {
-		t.Skip("docker is not available")
-	}
-	if err := startPostgres(); err != nil {
-		t.Fatal(err)
-	}
+	needPostgres(t)
 	psql(t, "postgres", "CREATE DATABASE "+database)
 	for _, dir := range dirs {
 		for _, file := range dir.Files {
@@ -82,7 +92,11 @@ func postgresFacts(t *testing.T, database string, dirs []migrations.Dir) []strin
 			psql(t, database, migrations.BlankRollback(string(src)))
 		}
 	}
-	lines := strings.Split(strings.TrimSpace(psql(t, database, factsQuery)), "\n")
+	return factLines(psql(t, database, factsQuery))
+}
+
+func factLines(facts string) []string {
+	lines := strings.Split(strings.TrimSpace(facts), "\n")
 	for i, line := range lines {
 		lines[i] = dobTypeNames(line)
 	}
@@ -108,7 +122,6 @@ func catalogFacts(c *catalog.Catalog) []string {
 		}
 		facts = append(facts, strings.Join(line, "|"))
 	}
-	full := func(name catalog.QName) string { return name.Schema + "." + name.Name }
 	yesNo := func(b bool, yes string) string {
 		if b {
 			return yes
@@ -179,6 +192,8 @@ func catalogFacts(c *catalog.Catalog) []string {
 	slices.Sort(facts)
 	return facts
 }
+
+func full(name catalog.QName) string { return name.Schema + "." + name.Name }
 
 func namesOf(columns []*catalog.Column) []string {
 	var names []string

@@ -55,6 +55,6 @@ SELECT concat_ws('|', 'domain', nspname || '.' || typname, format_type(typbasety
 FROM pg_type t JOIN schemas s ON s.oid = typnamespace WHERE typtype = 'd';
 
 SELECT concat_ws('|', 'composite', nspname || '.' || typname,
-    (SELECT string_agg(attname || ' ' || format_type(atttypid, atttypmod), ',' ORDER BY attnum)
-        FROM pg_attribute WHERE attrelid = c.oid AND NOT attisdropped))
+    coalesce((SELECT string_agg(attname || ' ' || format_type(atttypid, atttypmod), ',' ORDER BY attnum)
+        FROM pg_attribute WHERE attrelid = c.oid AND NOT attisdropped), ''))
 FROM pg_type t JOIN schemas s ON s.oid = typnamespace JOIN pg_class c ON c.oid = typrelid WHERE relkind = 'c';
