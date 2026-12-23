@@ -92,6 +92,9 @@ func createDomain(c *Catalog, p *parser) error {
 		return nil
 	}
 	t.Base = c.resolve(base)
+	if t.Base.Type != nil && !t.Base.Array {
+		t.Default = t.Base.Type.Default
+	}
 	c.Types = append(c.Types, t)
 	for !p.done() {
 		start := p.pos

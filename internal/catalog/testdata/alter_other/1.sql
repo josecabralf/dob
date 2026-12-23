@@ -67,3 +67,6 @@ CREATE TYPE span AS RANGE (subtype = int4);
 ALTER TYPE span RENAME TO span2;
 CREATE TABLE mv (id int, s span2);
 CREATE INDEX ON mv2 (one);
+
+CREATE DOMAIN with_default AS int DEFAULT 1;
+CREATE DOMAIN same_default AS with_default;
