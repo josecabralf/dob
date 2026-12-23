@@ -40,6 +40,16 @@ func TestRenderTables(t *testing.T) {
 `,
 		},
 		{
+			"name that needs quotes",
+			`CREATE TABLE t (day int, "left" int, CHECK ("left" > day));`,
+			`%%   check ("left" > day)
+"t" {
+  integer day "null"
+  integer left "null"
+}
+`,
+		},
+		{
 			"table names that mermaid rejects",
 			`CREATE TABLE "a%b\c""d" (id int PRIMARY KEY); CREATE TABLE "x y" (a int REFERENCES "a%b\c""d");`,
 			`%%   named 'a%b\c"d'
