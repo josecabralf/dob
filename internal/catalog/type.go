@@ -60,11 +60,14 @@ func (c *Catalog) renameType(t *Type, to QName) error {
 	if to == t.QName {
 		return nil
 	}
-	if c.findType(to) != nil {
+	if c.findType(to) != nil || c.findTable(to) != nil {
 		return existsError(to)
 	}
-	if err := c.claim(to); err != nil {
-		return err
+	// Only a composite type shares its names with indexes.
+	if t.Kind == Composite {
+		if err := c.claim(to); err != nil {
+			return err
+		}
 	}
 	from := t.Name
 	t.QName = to
