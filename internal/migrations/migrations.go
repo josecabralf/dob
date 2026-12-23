@@ -17,12 +17,11 @@ type Dir struct {
 	Files []string
 }
 
-var sections = []struct{ up, down string }{
-	{"-- +goose up", "-- +goose down"},
-	{"-- +migrate up", "-- +migrate down"},
-	{"-- migrate:up", "-- migrate:down"},
-	{"---- create above / drop below ----", "---- create above / drop below ----"},
-}
+// Goose and dbmate accept a marker without the space after the dashes, sql-migrate does not.
+var (
+	upMarker   = regexp.MustCompile(`^(-- ?\+goose up|-- \+migrate up|-- ?migrate:up)`)
+	downMarker = regexp.MustCompile(`^(-- ?\+goose down|-- \+migrate down|-- ?migrate:down|---- create above / drop below ----)`)
+)
 
 var goMigration = regexp.MustCompile(`^[0-9]+_.*\.go$`)
 
@@ -99,13 +98,11 @@ func BlankRollback(src string) string {
 	down := false
 	for i, line := range lines {
 		line = strings.ToLower(strings.Join(strings.Fields(line), " "))
-		for _, s := range sections {
-			switch {
-			case strings.HasPrefix(line, s.down):
-				down = true
-			case strings.HasPrefix(line, s.up):
-				down = false
-			}
+		switch {
+		case downMarker.MatchString(line):
+			down = true
+		case upMarker.MatchString(line):
+			down = false
 		}
 		if down {
 			lines[i] = ""

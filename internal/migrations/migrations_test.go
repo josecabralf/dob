@@ -51,6 +51,8 @@ func TestRollbackIsSkipped(t *testing.T) {
 	const up, down = "CREATE TABLE t (a int);\n", "CREATE TABLE down (a int);\n"
 	for name, sql := range map[string]string{
 		"goose":                   "-- +goose Up\n" + up + "-- +goose Down\n" + down,
+		"goose without a space":   "--+goose Up\n" + up + "--+goose Down\n" + down,
+		"dbmate without a space":  "--migrate:up\n" + up + "--migrate:down\n" + down,
 		"goose with odd spacing":  "--  +goose  up\r\n" + up + "--  +goose  DOWN\r\n" + down,
 		"sql-migrate":             "-- +migrate Up\n" + up + "-- +migrate Down notransaction\n" + down,
 		"sql-migrate, down first": "-- +migrate Down\n" + down + "-- +migrate Up\n" + up,
