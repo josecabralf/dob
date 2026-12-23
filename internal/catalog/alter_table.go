@@ -239,6 +239,7 @@ func (p *parser) alterColumn(c *Catalog, t *Table) ([]action, error) {
 			p.until()
 		}
 		return change(passType, func(col *Column) error {
+			col.Default = col.Default.changeType(col.Type)
 			col.Type = c.resolve(typ)
 			if collation.Object != "" {
 				c.listColumn(t, col, collation)

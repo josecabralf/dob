@@ -210,6 +210,13 @@ func (c *Catalog) drop(names []QName, cascade bool) error {
 	var errs []error
 	for _, t := range c.Tables {
 		for _, col := range slices.Clone(t.Columns) {
+			if col.Default != nil && isGone(col.Default.literalType.name()) {
+				if !cascade {
+					return fmt.Errorf("type %s is still used by the default of the column %q of %s",
+						col.Default.literalType.name(), col.Name, t)
+				}
+				col.Default = nil
+			}
 			if !isGone(col.Type.name()) {
 				continue
 			}
@@ -266,6 +273,9 @@ func (c *Catalog) typeRefs() []*TypeRef {
 	for _, t := range c.Tables {
 		for _, col := range t.Columns {
 			refs = append(refs, &col.Type)
+			if col.Default != nil {
+				refs = append(refs, &col.Default.literalType)
+			}
 		}
 	}
 	for _, t := range c.Types {

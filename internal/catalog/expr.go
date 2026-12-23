@@ -12,6 +12,9 @@ type Expr struct {
 	tokens []lexer.Token
 	refs   map[int]*Column
 	rows   map[int]*Table
+
+	// Postgres reads a string as a default with the type that the column has at that time.
+	literalType TypeRef
 }
 
 func (e *Expr) relinked(t *Table) *Expr {
@@ -156,4 +159,17 @@ func (e *Expr) String() string {
 		}
 	}
 	return b.String()
+}
+
+func (e *Expr) changeType(from TypeRef) *Expr {
+	if e == nil || e.literalType != (TypeRef{}) || len(e.tokens) != 1 {
+		return e
+	}
+	if _, isLiteral := e.tokens[0].StringValue(); !isLiteral {
+		return e
+	}
+	for from.Type != nil && from.Type.Kind == Domain && !from.Array {
+		from = from.Type.Base
+	}
+	return &Expr{tokens: e.tokens, literalType: from}
 }

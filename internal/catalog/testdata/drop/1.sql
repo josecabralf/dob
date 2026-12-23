@@ -94,3 +94,7 @@ CREATE TABLE parted (a int PRIMARY KEY) PARTITION BY RANGE (a);
 CREATE TABLE part PARTITION OF parted DEFAULT;
 CREATE TABLE refers (a int REFERENCES parted);
 DROP TABLE part CASCADE;
+CREATE TYPE old_type AS ENUM ('x', 'y');
+CREATE TABLE old_default (a old_type DEFAULT 'x');
+ALTER TABLE old_default ALTER a TYPE text;
+DROP TYPE old_type CASCADE;
