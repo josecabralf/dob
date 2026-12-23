@@ -142,7 +142,7 @@ func mentions(text string) func(*Expr) bool {
 	return func(e *Expr) bool {
 		for i, t := range e.tokens {
 			isName := t.Kind == lexer.Word || t.Kind == lexer.Quoted
-			if isName && t.Text == text && e.refs[i] == nil || t.Kind == lexer.String && word.MatchString(t.Raw) {
+			if isName && t.Text == text && e.refs[i] == nil && e.rows[i] == nil || t.Kind == lexer.String && word.MatchString(t.Raw) {
 				return true
 			}
 		}

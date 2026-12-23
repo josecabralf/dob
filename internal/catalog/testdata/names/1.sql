@@ -53,3 +53,7 @@ CREATE TABLE checks (
     b text,
     v text CHECK (v COLLATE "C" ~ '^b$' AND v = CAST(v AS text))
 );
+
+CREATE SCHEMA o;
+CREATE TABLE o.whole_row (a int, whole_row int);
+ALTER TABLE o.whole_row DROP COLUMN whole_row, ADD b int CHECK (num_nonnulls(whole_row, a) > 0);

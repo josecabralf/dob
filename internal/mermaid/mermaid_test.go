@@ -52,11 +52,17 @@ func TestRenderTables(t *testing.T) {
 `,
 		},
 		{
-			"name that needs quotes",
-			`CREATE TABLE t (day int, "left" int, CHECK ("left" > day));`,
-			`%%   check ("left" > day)
-"t" {
-  integer day "null"
+			"words that are not the column of that name",
+			`CREATE TABLE s.s (day int, status s.status, at timestamp, "left" int,
+				CHECK (at > now() - interval '7' day), CHECK (status <> 'paid'::s.status), CHECK ("left" > day));
+			ALTER TABLE s.s RENAME day TO days; ALTER TABLE s.s RENAME status TO state;`,
+			`%%   check (at > now() - interval '7' day)
+%%   check (state <> 'paid'::s.status)
+%%   check ("left" > days)
+"s.s" {
+  integer days "null"
+  s_status state "null"
+  timestamp at "null"
   integer left "null"
 }
 `,

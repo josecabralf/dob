@@ -179,7 +179,12 @@ func (c *Catalog) newConstraint(t *Table, def constraintDef) (*Constraint, error
 		}
 	}
 	if con.Name == "" {
-		con.Name = c.constraintName(t, con.Kind, slices.Concat(columnNames(con.Columns), def.include))
+		names := slices.Concat(columnNames(con.Columns), def.include)
+		usesRow := con.Check != nil && len(con.Check.rows) > 0
+		if usesRow {
+			names = nil
+		}
+		con.Name = c.constraintName(t, con.Kind, names)
 	}
 	return con, nil
 }

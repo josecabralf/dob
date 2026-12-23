@@ -16,7 +16,7 @@ type Index struct {
 }
 
 func (c *Catalog) addIndex(t *Table, def indexDef) error {
-	definition := &Expr{tokens: def.definition, refs: map[int]*Column{}}
+	definition := &Expr{tokens: def.definition, refs: map[int]*Column{}, rows: map[int]*Table{}}
 	index := &Index{Name: def.name, Comment: def.comment, Unique: def.unique, Method: def.method, Definition: definition}
 	for _, key := range def.keys {
 		var col *Column

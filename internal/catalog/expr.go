@@ -11,6 +11,7 @@ import (
 type Expr struct {
 	tokens []lexer.Token
 	refs   map[int]*Column
+	rows   map[int]*Table
 }
 
 func (e *Expr) relinked(t *Table) *Expr {
@@ -21,59 +22,103 @@ func (e *Expr) relinked(t *Table) *Expr {
 	for i, col := range e.refs {
 		refs[i] = cmp.Or(t.findColumn(col.Name), col)
 	}
-	return &Expr{tokens: e.tokens, refs: refs}
+	return &Expr{tokens: e.tokens, refs: refs, rows: e.rows}
 }
 
 func newExpr(tokens []lexer.Token, t *Table) *Expr {
 	if tokens == nil {
 		return nil
 	}
-	e := &Expr{tokens: tokens, refs: map[int]*Column{}}
+	e := &Expr{tokens: tokens, refs: map[int]*Column{}, rows: map[int]*Table{}}
 	e.bind(t, 0, len(tokens))
 	return e
 }
 
-// notBeforeColumn holds the words that can come before a name only if it is not a column.
-// They start or continue the name of a type, a collation, or an output column.
-var notBeforeColumn = lexer.WordSet(":: as at bit char character collate double national time with without")
+// beforeOperand holds the words after which an expression continues with an operand. After any other
+// word, a name is part of the syntax or of the name of a type.
+var beforeOperand = lexer.WordSet(`all and any asymmetric between both by case distinct else escape for from ilike in key
+	leading like or overlaps passing placing similar some symmetric then trailing value variadic when where zone`)
 
-// bind finds the names of t's columns among the tokens from:to. It drops the table name in front of
-// a column, as Postgres does.
+// bind finds the names of t's columns, and of t itself as a row, among the tokens from:to. It drops
+// the table name in front of a column, as Postgres does.
 func (e *Expr) bind(t *Table, from, to int) {
-	at := func(i int) lexer.Token {
-		if i < 0 || i >= len(e.tokens) {
-			return lexer.Token{}
-		}
-		return e.tokens[i]
-	}
 	for i := from; i < to; i++ {
-		col := t.findColumn(e.tokens[i].Text)
-		if col == nil || !e.tokens[i].IsName() {
+		start := e.qualifierStart(t, i)
+		token, next := e.at(i), e.at(i+1)
+		isName := token.IsName() || start < i && token.Kind == lexer.Word
+		isArgumentName := next.Is("=") && e.at(i+2).Is(">") && !e.at(i+2).Spaced
+		isExtractField := next.Is("from") && e.at(i-2).Is("extract")
+		if !isName || start < 0 || !e.operandCanStart(start) || next.Is("(") || next.Kind == lexer.String ||
+			isArgumentName || isExtractField {
 			continue
 		}
-		next, prev := at(i+1), at(i-1)
+		col := t.findColumn(token.Text)
+		isAllColumns := next.Is(".") && e.at(i+2).Is("*")
 		switch {
-		case next.Is("("), next.Is("."), next.Kind == lexer.String && next.Text != "":
-		case prev.Is(".") && at(i-2).Text != t.Name:
-		case prev.Kind != lexer.Quoted && notBeforeColumn[prev.Text]:
-		case next.Is("from") && at(i-2).Is("extract"):
-		default:
+		case start == i && token.Text == t.Name && (isAllColumns || col == nil && !next.Is(".")):
+			e.rows[i] = t
+		case col != nil && !next.Is("."):
 			e.refs[i] = col
-			if prev.Is(".") {
-				e.dropQualifier(t, i)
-			}
+			e.dropQualifier(start, i)
 		}
 	}
 }
 
-func (e *Expr) dropQualifier(t *Table, i int) {
-	start := i - 2
-	if start >= 2 && e.tokens[start-1].Is(".") && e.tokens[start-2].Text == t.Schema {
-		start -= 2
+func (e *Expr) at(i int) lexer.Token {
+	if i < 0 || i >= len(e.tokens) {
+		return lexer.Token{}
+	}
+	return e.tokens[i]
+}
+
+func (e *Expr) qualifierStart(t *Table, i int) int {
+	if !e.at(i - 1).Is(".") {
+		return i
+	}
+	if e.at(i-2).Text != t.Name {
+		return -1
+	}
+	if !e.at(i - 3).Is(".") {
+		return i - 2
+	}
+	if e.at(i-4).Text != t.Schema {
+		return -1
+	}
+	return i - 4
+}
+
+func (e *Expr) operandCanStart(i int) bool {
+	if i == 0 {
+		return true
+	}
+	prev := e.at(i - 1)
+	switch {
+	case e.refs[i-1] != nil, e.rows[i-1] != nil, prev.Is("]"), prev.Is("::"):
+		return false
+	case prev.Is(")"):
+		return e.closesOperator(i - 1)
+	case prev.Is("not"):
+		return e.operandCanStart(i - 1)
+	case prev.Is("to"):
+		return e.at(i - 2).Is("similar")
+	}
+	return prev.Kind == lexer.Symbol || prev.Kind == lexer.Word && beforeOperand[prev.Text]
+}
+
+func (e *Expr) closesOperator(i int) bool {
+	for i >= 0 && !e.at(i).Is("(") {
+		i--
+	}
+	return e.at(i - 1).Is("operator")
+}
+
+func (e *Expr) dropQualifier(start, column int) {
+	if start == column {
+		return
 	}
 	e.tokens = slices.Clone(e.tokens)
-	e.tokens[i].Spaced = e.tokens[start].Spaced
-	clear(e.tokens[start:i])
+	e.tokens[column].Spaced = e.tokens[start].Spaced
+	clear(e.tokens[start:column])
 }
 
 func (e *Expr) uses(col *Column) bool {
@@ -101,9 +146,12 @@ func (e *Expr) String() string {
 			b.WriteByte(' ')
 		}
 		prev = t
-		if col := e.refs[i]; col != nil {
-			b.WriteString(lexer.QuoteName(col.Name))
-		} else {
+		switch {
+		case e.refs[i] != nil:
+			b.WriteString(lexer.QuoteName(e.refs[i].Name))
+		case e.rows[i] != nil:
+			b.WriteString(lexer.QuoteName(e.rows[i].Name))
+		default:
 			b.WriteString(t.Raw)
 		}
 	}
